@@ -107,9 +107,11 @@ The public website is a separate repo: `D:\Projects\speaker-website` (GitHub Pag
   sherpa-onnx keyword spotting.
 - Characters (`Characters.kt`): `CharacterBubble` is the bubble API (mode/speaking/faceLeft/nudge/wake) that
   BubbleService uses. `BoyView` = free "Classic" code-drawn guy. `MayaView` = premium "Maya" (Rs 299/month planned),
-  drawn from the user's own licensed artwork: `res/drawable-nodpi/maya_{idle,listen,type1,type2,think}.png`, made by
-  `.ai-workspace/scratch/character-art/make_maya.py` (white background removed, wall line removed, all poses cropped to
-  one shared 9:16 box). The poses were generated in Canva from the user's sheet; full-size originals are in the user's
+  drawn from the user's own licensed artwork: key poses `res/drawable-nodpi/maya_{idle,listen,type1,type2,think}.png`
+  plus RIFE in-betweens `maya_lt1_*`, `maya_lt2_*` (16-frame typing loop) and `maya_lk_*` (hand to chin), all made by the
+  separate local project `D:\Projects\maya-frames` (`build_frames.py`, see `maya-frames-README.md`: RIFE on the
+  NVIDIA GPU, white background and wall line removed, every frame cropped to one shared 9:16 box). Idle <-> laptop
+  poses crossfade (interpolation can't do that move). The poses were generated in Canva from the user's sheet; full-size originals are in the user's
   Canva accounts (see `README-character-art.txt` there). Drop full-size downloads (01-idle.png ... 05-typing2.png)
   into that folder and re-run the script to replace the placeholder-quality previews. `Prefs.character`; the Characters
   card in MainActivity; BubbleService swaps the bubble when idle. `Characters.PREMIUM_UNLOCKED_FOR_TESTING = true`:
