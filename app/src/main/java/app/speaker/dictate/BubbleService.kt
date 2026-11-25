@@ -50,8 +50,6 @@ class BubbleService : Service(), DictationEngine.Listener {
         private const val NOTIF_ID = 1
         private const val CUSTOM_QUIT = "quit"
         /** Size of the floating boy (transparent window; he stands inside it). */
-        private const val BUBBLE_W_DP = 54
-        private const val BUBBLE_H_DP = 96
 
         /** Re-applies bubble/island settings if the service is running. */
         fun refresh(ctx: Context) {
@@ -81,6 +79,9 @@ class BubbleService : Service(), DictationEngine.Listener {
     private lateinit var wm: WindowManager
     private var bubble: CharacterBubble? = null
     private var bubbleCharacter = ""
+    /** Size of the floating window for the character on screen (each character has its own). */
+    private val bubbleWdp get() = Characters.byId(bubbleCharacter.ifEmpty { prefs.character }).widthDp
+    private val bubbleHdp get() = Characters.byId(bubbleCharacter.ifEmpty { prefs.character }).heightDp
     private var params: WindowManager.LayoutParams? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -598,7 +599,7 @@ class BubbleService : Service(), DictationEngine.Listener {
         moveCard()
     }
 
-    private fun cardWidth() = minOf(dp(290), screenSize().first - dp(BUBBLE_W_DP) - dp(28))
+    private fun cardWidth() = minOf(dp(290), screenSize().first - dp(bubbleWdp) - dp(28))
 
     private fun createCard(): Boolean {
         val w = cardWidth()
@@ -754,7 +755,7 @@ class BubbleService : Service(), DictationEngine.Listener {
             View.MeasureSpec.makeMeasureSpec(screenSize().first, View.MeasureSpec.AT_MOST),
             View.MeasureSpec.UNSPECIFIED
         )
-        val bw = dp(BUBBLE_W_DP); val bh = dp(BUBBLE_H_DP)
+        val bw = dp(bubbleWdp); val bh = dp(bubbleHdp)
         val (sw, sh) = screenSize()
         lp.x = if (bp.x + bw / 2 > sw / 2) bp.x - c.measuredWidth else bp.x + bw
         lp.y = (bp.y + (bh - c.measuredHeight) / 2).coerceIn(dp(24), (sh - c.measuredHeight - dp(24)).coerceAtLeast(dp(24)))
@@ -1039,7 +1040,7 @@ class BubbleService : Service(), DictationEngine.Listener {
             View.MeasureSpec.makeMeasureSpec(screenSize().first, View.MeasureSpec.AT_MOST),
             View.MeasureSpec.UNSPECIFIED
         )
-        val bw = dp(BUBBLE_W_DP); val bh = dp(BUBBLE_H_DP)
+        val bw = dp(bubbleWdp); val bh = dp(bubbleHdp)
         val (sw, sh) = screenSize()
         lp.x = if (bp.x + bw / 2 > sw / 2) bp.x - c.measuredWidth else bp.x + bw
         lp.y = (bp.y + (bh - c.measuredHeight) / 2).coerceIn(dp(24), (sh - c.measuredHeight - dp(24)).coerceAtLeast(dp(24)))
@@ -1143,7 +1144,7 @@ class BubbleService : Service(), DictationEngine.Listener {
         val maxH = minOf(dp(380), sh - dp(96))
         val h = minOf(layout.measuredHeight, maxH)
         if (layout.measuredHeight > maxH) lp.height = maxH
-        val bw = dp(BUBBLE_W_DP)
+        val bw = dp(bubbleWdp)
         lp.x = if (bp.x + bw / 2 > sw / 2) bp.x - layout.measuredWidth else bp.x + bw
         lp.y = (bp.y + dp(20)).coerceIn(dp(24), (sh - h - dp(24)).coerceAtLeast(dp(24)))
         runCatching { wm.addView(layout, lp) }
@@ -1197,9 +1198,9 @@ class BubbleService : Service(), DictationEngine.Listener {
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     private fun addBubble() {
-        val w = dp(BUBBLE_W_DP); val h = dp(BUBBLE_H_DP)
-        // The boy on a transparent background (no circle behind him), standing at the screen edge.
         bubbleCharacter = Characters.byId(prefs.character).id
+        val w = dp(bubbleWdp); val h = dp(bubbleHdp)
+        // The boy on a transparent background (no circle behind him), standing at the screen edge.
         val view = Characters.create(this, bubbleCharacter).apply { contentDescription = "VoxType dictation" }
         val lp = WindowManager.LayoutParams(
             w, h,

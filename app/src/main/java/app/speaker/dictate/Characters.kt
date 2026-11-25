@@ -32,10 +32,18 @@ abstract class CharacterBubble(context: Context) : View(context) {
 
 /** The characters users can pick in the app's Characters card. */
 object Characters {
-    class Info(val id: String, val name: String, val tagline: String, val premium: Boolean, val price: String = "")
+    /**
+     * [widthDp] x [heightDp] = the floating window for this character. Classic is a chibi who fills a small box;
+     * Maya has realistic, tall proportions, so she needs a bigger (still 9:16) window to look as large and sharp.
+     */
+    class Info(
+        val id: String, val name: String, val tagline: String, val premium: Boolean, val price: String = "",
+        val widthDp: Int = 54, val heightDp: Int = 96,
+    )
 
     val CLASSIC = Info("classic", "Classic", "The original: green hoodie, headphones, laptop", premium = false)
-    val MAYA = Info("maya", "Maya", "Hand-drawn art: round glasses, vest and tie", premium = true, price = "₹299/month")
+    val MAYA = Info("maya", "Maya", "Hand-drawn art: round glasses, vest and tie", premium = true, price = "₹299/month",
+        widthDp = 72, heightDp = 128)
 
     val ALL = listOf(CLASSIC, MAYA)
 
