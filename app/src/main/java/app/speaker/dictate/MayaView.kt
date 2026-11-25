@@ -86,7 +86,13 @@ class MayaView(context: Context) : CharacterBubble(context) {
 
     private var shown: Pose? = null
     private var previous: Pose? = null
-    private var fadeStart = 0L
+    private var transStart = 0L
+    private var transMs = 0L
+
+    /** The part that travels between poses: hands + laptop. */
+    private fun moving(p: Pose) = floatArrayOf(
+        min(p.hands[0], p.laptop[0]), min(p.hands[1], p.laptop[1]),
+        maxOf(p.hands[2], p.laptop[2]), maxOf(p.hands[3], p.laptop[3]))
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF6B4A36.toInt() }
@@ -111,7 +117,8 @@ class MayaView(context: Context) : CharacterBubble(context) {
      * Bends [p] for time [sec] into [verts] (view coordinates of a w x h image at left/top). Offsets are fractions of
      * the image height, so the motion is the same at any size.
      */
-    private fun deform(p: Pose, sec: Float, left: Float, top: Float, w: Float, h: Float, life: Float) {
+    private fun deform(p: Pose, sec: Float, left: Float, top: Float, w: Float, h: Float, life: Float,
+                       move: FloatArray? = null, mdx: Float = 0f, mdy: Float = 0f) {
         val breath = sin(sec * 2 * PI.toFloat() / BREATH_S) * BREATH * life
         val headAngle = when {
             p === think -> (-2.2f + 0.9f * sin(sec * 2 * PI.toFloat() / 5.5f)) * life
@@ -154,6 +161,11 @@ class MayaView(context: Context) : CharacterBubble(context) {
                     val hand = weight(p.hands, u, v)
                     if (hand > 0f) du += 0.004f * life * hand * sin(sec * 2 * PI.toFloat() / 4.8f + 0.6f)
                 }
+                // Pose change: the hands + laptop area travels toward the other pose's (see onDraw).
+                if (move != null && (mdx != 0f || mdy != 0f)) {
+                    val mw = weight(move, u, v, MOVE_FEATHER)
+                    du += mdx * mw; dv += mdy * mw
+                }
                 verts[i++] = left + (u + du) * w
                 verts[i++] = top + (v + dv) * h
             }
@@ -173,11 +185,17 @@ class MayaView(context: Context) : CharacterBubble(context) {
         val target = when (mode) { Mode.VIBING -> idle; Mode.LISTENING -> listen; Mode.THINKING -> think }
         if (target !== shown) {
             previous = if (anim) shown else null
+            // The big move (laptop up from her side, or back down) takes longer than listening <-> thinking.
+            transMs = if (shown === idle || target === idle) IDLE_TRANS_MS else TRANS_MS
             shown = target
-            fadeStart = t
+            transStart = t
         }
-        val fade = if (previous == null) 1f else ((t - fadeStart) / FADE_MS.toFloat()).coerceIn(0f, 1f)
-        if (fade >= 1f) previous = null
+        // Morph progress: the hands/laptop travel over the whole time (eased); the drawings swap only in the middle.
+        val tp = if (previous == null) 1f else ((t - transStart) / transMs.toFloat()).coerceIn(0f, 1f)
+        if (tp >= 1f) previous = null
+        val travel = tp * tp * (3 - 2 * tp)
+        val incoming = if (previous == null) 1f else smooth(0.40f, 0.62f, tp)
+        val outgoing = if (previous == null) 0f else 1f - smooth(0.58f, 0.78f, tp)
 
         // Alive while something is happening; idle goes still after a while to save battery.
         val idleAlive = mode == Mode.VIBING && t - lastActivity < VIBE_MS
@@ -191,13 +209,22 @@ class MayaView(context: Context) : CharacterBubble(context) {
 
         canvas.save()
         if (faceLeft) canvas.scale(-1f, 1f, width / 2f, 0f)
-        previous?.let { p ->
-            deform(p, sec, left, top, w, h, life)
-            paint.alpha = ((1f - fade) * 255).toInt()
-            canvas.drawBitmapMesh(p.bitmap, MESH_W, MESH_H, verts, 0, null, 0, paint)
+        val prev = previous
+        if (prev != null) {
+            // Old pose stays solid while its hands/laptop travel toward the new pose; it fades out at the end.
+            val from = moving(prev); val to = moving(target)
+            val dx = (to[0] + to[2] - from[0] - from[2]) / 2; val dy = (to[1] + to[3] - from[1] - from[3]) / 2
+            if (outgoing > 0f) {
+                deform(prev, sec, left, top, w, h, life, from, travel * dx, travel * dy)
+                paint.alpha = (outgoing * 255).toInt()
+                canvas.drawBitmapMesh(prev.bitmap, MESH_W, MESH_H, verts, 0, null, 0, paint)
+            }
+            // New pose's hands/laptop arrive from where the old ones were.
+            deform(target, sec, left, top, w, h, life, to, -(1 - travel) * dx, -(1 - travel) * dy)
+        } else {
+            deform(target, sec, left, top, w, h, life)
         }
-        deform(target, sec, left, top, w, h, life)
-        paint.alpha = (fade * 255).toInt()
+        paint.alpha = (incoming * 255).toInt()
         canvas.drawBitmapMesh(b, MESH_W, MESH_H, verts, 0, null, 0, paint)
         paint.alpha = 255
         if (mode == Mode.THINKING) {
@@ -232,7 +259,9 @@ class MayaView(context: Context) : CharacterBubble(context) {
         const val TAP_HZ = 3.8f
         const val NUDGE_MS = 700L
         const val VIBE_MS = 30_000L
-        const val FADE_MS = 260L
+        const val IDLE_TRANS_MS = 800L // laptop comes up from her side / goes back down
+        const val TRANS_MS = 450L      // listening <-> thinking
+        const val MOVE_FEATHER = 0.06f
         /** Decoded once per process, shared by the bubble and the store preview. */
         val cache = HashMap<Int, Bitmap>()
     }
