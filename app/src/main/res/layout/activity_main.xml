@@ -279,7 +279,7 @@
                 <TextView
                     style="@style/Body"
                     android:layout_marginTop="10dp"
-                    android:text="Speak a note, then say “save it” (or “cancel the note”). VoxType fixes the grammar and rephrases it clearly, and keeps your own words too. Also from the bubble’s menu, the notification or the “Take a note” Quick Settings tile." />
+                    android:text="Tap the bubble and start with “take a note”: what you say goes to Notes instead of the text box. Finish with “save it” (or “cancel the note”). VoxType fixes the grammar, rephrases it clearly and keeps your own words too. Also from this button, the bubble’s menu, the notification or the “Take a note” tile." />
 
                 <Button
                     android:id="@+id/btnTakeNote"

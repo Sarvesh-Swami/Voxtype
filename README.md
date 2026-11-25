@@ -17,8 +17,8 @@ until you tap again or leave the text field.
 - **AI rewrite** (optional): your words collect in an editable draft; tap **Send** and the whole draft is
   rewritten once with your prompt ("fix my grammar", "make it professional", "translate to English"...).
   Pick a preset, or write and save your own prompts, and switch them from the app or the bubble's menu.
-- **Voice notes**: tap *Take a note* (app, bubble menu, notification or the Quick Settings tile), speak, and say
-  "save it". The note is cleaned up by AI (grammar, clear and concise) and your original words are kept.
+- **Voice notes**: tap the bubble and start with "take a note" (or tap *Take a note* in the app, bubble menu,
+  notification or Quick Settings tile), speak, and say "save it". The note is cleaned up by AI (grammar, clear and concise) and your original words are kept.
 - **No account, no servers, no ads, no analytics.** Your keys and settings stay on your phone.
 
 ## Speech engines (bring your own key)

@@ -92,6 +92,8 @@ class BubbleService : Service(), DictationEngine.Listener {
         android.util.Log.i("Speaker.bubble", "Bubble service started")
         prefs = Prefs(this)
         engine = DictationEngine(this, this, "bubble")
+        // Starting a dictation with "take a note" saves it to Notes instead of typing it.
+        engine.noteCommand = true
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         createChannel()
         if (prefs.islandMedia) startMediaSession()
@@ -818,6 +820,19 @@ class BubbleService : Service(), DictationEngine.Listener {
             noteEnd = if (command.command == NoteCommands.Command.SAVE) NoteEnd.SAVE else NoteEnd.CANCEL
             engine.stopIfActive("voice note: ${command.command}")
         }
+    }
+
+    /** A tapped dictation began with "take a note": it becomes a voice note (nothing more is typed). */
+    override fun onNoteCommand(rest: String) {
+        log("Dictation started with \"take a note\": saving it to Notes instead of typing (${rest.length} chars after the command)")
+        mainHandler.removeCallbacks(stopOnBlur) // notes don't need a text field
+        if (draftSession) { draftSession = false; clearDraft(); hideCard() } // AI rewrite mode: no draft card for a note
+        noteSession = true
+        noteStarted()
+        cue(NoteCue.START)
+        toast("🗒 Taking a note. Say “save it” when you're done")
+        if (rest.isNotBlank()) onNoteWords(rest, true)
+        statusChanged()
     }
 
     private fun endNote(save: Boolean, why: String) {

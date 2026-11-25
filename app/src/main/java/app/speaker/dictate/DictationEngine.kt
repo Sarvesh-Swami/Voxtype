@@ -46,6 +46,11 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
         fun onDraft(phrase: String, isFinal: Boolean) {}
         /** The user started (true) or stopped (false) speaking, from the mic level. Drives the bubble animation. */
         fun onVoice(speaking: Boolean) {}
+        /**
+         * With [noteCommand] on: this session began with "take a note", so it is now a voice note ([noteMode]):
+         * nothing more is typed and the next words arrive in [onDraft]. [rest] = words said after the command.
+         */
+        fun onNoteCommand(rest: String) {}
     }
 
     // Last value sent to onVoice, so it's only called on changes. Main thread only.
@@ -89,6 +94,14 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
     var noteMode = false
         private set
     private var noteNext = false
+
+    /**
+     * Listen for "take a note" at the start of a normal session and turn it into a voice note ([Listener.onNoteCommand]).
+     * While the first phrase could still be that command, its words are held back (not typed) until it's clear.
+     */
+    var noteCommand = false
+    private var firstPhrasePending = false
+    private var heldPartial = ""
     private val aiSeq = java.util.concurrent.atomic.AtomicInteger(0)
 
     // Current (unsettled) phrase
@@ -264,6 +277,8 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
         phraseErrors = 0
         noteMode = asNote
         draftMode = asNote || prefs.polishEnabled
+        firstPhrasePending = noteCommand && !asNote
+        heldPartial = ""
         builtinErrorStreak = 0
         builtinRestarts = 0
         partialCount = 0
@@ -383,6 +398,12 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
     private fun emitPartial(raw: String) {
         val t = raw.trim()
         if (t.isEmpty()) return
+        if (firstPhrasePending && phraseText.isEmpty() && NoteCommands.mayStartNote(t)) {
+            // Might be "take a note": don't type it yet (decided when the phrase is final).
+            heldPartial = t
+            return
+        }
+        heldPartial = ""
         val prefix = phrasePrefix ?: spaceBefore(t).also { phrasePrefix = it }
         val full = prefix + t
         if (full == phraseText) return
@@ -401,6 +422,20 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
     /** Settled text for the phrase in progress (replaces whatever live text was shown). */
     private fun emitFinal(raw: String, what: String) {
         val t = raw.trim()
+        heldPartial = ""
+        if (firstPhrasePending && t.isNotEmpty()) {
+            firstPhrasePending = false
+            val rest = NoteCommands.noteStart(t)
+            if (rest != null) {
+                Log.i(tag, "\"Take a note\" heard ($what): this session is now a voice note; nothing more is typed")
+                phrasePrefix = null
+                phraseText = ""
+                noteMode = true
+                draftMode = true
+                listener.onNoteCommand(rest)
+                return
+            }
+        }
         if (t.isEmpty()) {
             if (phraseText.isNotEmpty()) {
                 Log.i(tag, "Final for $what is empty; using the live words instead")
@@ -424,6 +459,12 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
 
     /** Treats the live text currently on screen as final (used when the recognizer gives no final). */
     private fun settleLivePhrase(why: String) {
+        if (phraseText.isEmpty() && heldPartial.isNotEmpty()) {
+            val held = heldPartial
+            heldPartial = ""
+            emitFinal(held, why) // decide now: the command, or ordinary words to type
+            return
+        }
         if (phraseText.isEmpty()) return
         if (draftMode) {
             val raw = phraseText.removePrefix(phrasePrefix.orEmpty()).trim()

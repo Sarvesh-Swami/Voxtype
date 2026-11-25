@@ -125,6 +125,28 @@ object NoteCommands {
     )
     private val cancelAlone = Regex("(?i)^\\s*(?:cancel|discard)[\\s.!?]*$")
 
+    // "take a note" (and similar) at the START of a dictation turns it into a voice note.
+    private val start = Regex(
+        "(?i)^\\s*(?:(?:ok(?:ay)?|hey|so|um+|uh+|please)[\\s,]+)?" +
+            "(?:(?:take|make|start|create|write)\\s+(?:a\\s+|new\\s+|another\\s+)?notes?|new\\s+note|note\\s+(?:this|that)(?:\\s+down)?)" +
+            "(?![a-z])[\\s,.:;!?-]*"
+    )
+    private val starts = listOf(
+        "take a note", "take note", "take notes", "make a note", "new note", "note this", "note that", "start a note",
+        "create a note", "write a note", "take a new note", "take another note",
+        "ok take a note", "okay take a note", "so take a note", "hey take a note", "please take a note",
+    )
+
+    /** If [phrase] starts with "take a note" (or similar), the words after it (maybe empty); otherwise null. */
+    fun noteStart(phrase: String): String? = start.find(phrase)?.let { phrase.substring(it.range.last + 1).trim() }
+
+    /** Whether the live words so far could still become "take a note" (so they shouldn't be typed yet). */
+    fun mayStartNote(partial: String): Boolean {
+        val p = partial.lowercase().replace(Regex("[^a-z ]"), " ").trim().replace(Regex("\\s+"), " ")
+        if (p.isEmpty()) return true
+        return starts.any { it.startsWith(p) || p.startsWith("$it ") || p == it }
+    }
+
     fun find(phrase: String): Match? {
         cancelAlone.find(phrase)?.let { return Match(Command.CANCEL, "") }
         cancel.find(phrase)?.let { return Match(Command.CANCEL, phrase.substring(0, it.range.first).trim()) }

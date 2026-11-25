@@ -68,7 +68,7 @@ class NotesActivity : Activity() {
                 })
             })
             addView(TextView(this@NotesActivity).apply {
-                text = "Say your note, then “save it”. VoxType fixes the grammar and keeps it clear and short."
+                text = "Tap the bubble and start with “take a note”, then finish with “save it”. VoxType fixes the grammar and keeps it clear and short."
                 textSize = 13f; setTextColor(0xD9FFFFFF.toInt()); setPadding(0, dp(6), 0, 0)
             })
         }

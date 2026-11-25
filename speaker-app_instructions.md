@@ -91,7 +91,11 @@ The public website is a separate repo: `D:\Projects\speaker-website` (GitHub Pag
   VIBING: headphones on, laptop closed at his side (goes still after 30 s). LISTENING: headphones to the neck, raises
   and opens the laptop (only the lid's back is visible), screen light on his face, types on `onVoice(true)`/`nudge()`.
   THINKING: same pose, light pulses. Prototype for visual checks: `.ai-workspace/scratch/chibi-boy.html`.
-- Voice notes (`Notes.kt`, `NotesActivity`, `NoteTileService`): `BubbleService.startNote()` / `ACTION_NOTE` starts
+- Voice notes (`Notes.kt`, `NotesActivity`, `NoteTileService`): a tapped dictation that STARTS with "take a note" (or
+  similar, `NoteCommands.noteStart`) becomes a note: with `DictationEngine.noteCommand` on (bubble only), the first
+  phrase's live words are held back while `NoteCommands.mayStartNote` says they could still be the command, then the
+  engine switches to `noteMode` and calls `Listener.onNoteCommand(rest)`. No wake word (tried and removed: battery,
+  reliability). `BubbleService.startNote()` / `ACTION_NOTE` also starts
   `DictationEngine.startNote()` (`noteMode`: words go to `onDraft`, never typed). `BubbleService` collects them, shows a
   note card beside the bubble, and ends the note on `NoteCommands` ("save it", "save the note", "cancel the note",
   "forget it", a lone "cancel"; only at the END of a finished phrase), Save/Cancel (card, notification, Note tile,
