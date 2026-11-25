@@ -112,8 +112,12 @@ The public website is a separate repo: `D:\Projects\speaker-website` (GitHub Pag
   (`Canvas.drawBitmapMesh`, 15x25 grid): breathing, head turn around the neck, typing hands pressing alternately,
   soft-edged region boxes from `work/regions.json`. Swapping separately generated frames (RIFE in-betweens) was tried
   and rejected: each Canva pose is a slightly different drawing, so frames jumped. Built by the separate local project
-  `D:\Projects\maya-frames` (`align.py` -> `build_keys.py`; `preview_mesh.py` renders a desktop GIF of the same maths).
-  States crossfade. The poses were generated in Canva from the user's sheet; full-size originals are in the user's
+  `D:\Projects\maya-frames` (`align.py` -> `build_keys.py` -> `match_regions.py`). `build_keys.py` also erases the drawn
+  wall's pencil hatching around her. `emulate.py` replays MayaView's maths frame by frame (start/stop/ai contact sheets
+  and GIFs); keep its constants in sync with MayaView. Pose changes: both drawings bend toward each other (measured
+  head/torso moves, short laptop travel), then swap in ~2 frames mid-move, hidden in a small knee dip. A long crossfade
+  shows two laptops/faces, so don't widen the swap window. A short THINKING (<500 ms, finishing the last phrase) keeps
+  the current pose, so stopping doesn't flash the thinking drawing. The poses were generated in Canva from the user's sheet; full-size originals are in the user's
   Canva accounts (see `README-character-art.txt` there). Drop full-size downloads (01-idle.png ... 05-typing2.png)
   into that folder and re-run the script to replace the placeholder-quality previews. `Prefs.character`; the Characters
   card in MainActivity; BubbleService swaps the bubble when idle. `Characters.PREMIUM_UNLOCKED_FOR_TESTING = true`:
