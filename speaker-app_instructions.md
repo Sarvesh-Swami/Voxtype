@@ -105,6 +105,16 @@ The public website is a separate repo: `D:\Projects\speaker-website` (GitHub Pag
   Starting from the tile when the service isn't running opens `NotesActivity` with `EXTRA_TAKE_NOTE` (mic FGS must
   start from the foreground). Phase 2 (planned, not built): a custom wake word ("Hey Voxy") via on-device
   sherpa-onnx keyword spotting.
+- Characters (`Characters.kt`): `CharacterBubble` is the bubble API (mode/speaking/faceLeft/nudge/wake) that
+  BubbleService uses. `BoyView` = free "Classic" code-drawn guy. `MayaView` = premium "Maya" (Rs 299/month planned),
+  drawn from the user's own licensed artwork: `res/drawable-nodpi/maya_{idle,listen,type1,type2,think}.png`, made by
+  `.ai-workspace/scratch/character-art/make_maya.py` (white background removed, wall line removed, all poses cropped to
+  one shared 9:16 box). The poses were generated in Canva from the user's sheet; full-size originals are in the user's
+  Canva accounts (see `README-character-art.txt` there). Drop full-size downloads (01-idle.png ... 05-typing2.png)
+  into that folder and re-run the script to replace the placeholder-quality previews. `Prefs.character`; the Characters
+  card in MainActivity; BubbleService swaps the bubble when idle. `Characters.PREMIUM_UNLOCKED_FOR_TESTING = true`:
+  before selling, replace with a Google Play Billing subscription check + Restore purchase, and hide prices in builds
+  where it can't be bought (website APK).
 - `BubbleService`: microphone-type foreground service; overlay bubble, notification, optional MediaSession for
   the island/media controls (hardware media buttons are ignored so they can't start the mic).
 - `MicTileService`: Quick Settings tile that toggles the running service.

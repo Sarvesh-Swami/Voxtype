@@ -254,6 +254,47 @@
                     android:text="Show the floating bubble" />
             </LinearLayout>
 
+            <!-- ===== Characters (tiles are added in MainActivity.setupCharacters) ===== -->
+            <LinearLayout style="@style/Card">
+
+                <LinearLayout style="@style/CardHeader">
+
+                    <ImageView
+                        style="@style/CardIcon"
+                        android:src="@drawable/ic_sparkle" />
+
+                    <TextView
+                        style="@style/CardTitle"
+                        android:text="Characters" />
+
+                    <TextView
+                        android:id="@+id/txtCharacter"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="sans-serif-medium"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <TextView
+                    style="@style/Body"
+                    android:layout_marginTop="10dp"
+                    android:text="Pick who floats over your apps. Tap a character to use it." />
+
+                <HorizontalScrollView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:scrollbars="none">
+
+                    <LinearLayout
+                        android:id="@+id/rowCharacters"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal" />
+                </HorizontalScrollView>
+            </LinearLayout>
+
             <!-- ===== Voice notes (MainActivity.setupNotes) ===== -->
             <LinearLayout style="@style/Card">
 

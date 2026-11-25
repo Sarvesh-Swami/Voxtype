@@ -113,6 +113,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("show_bubble", true)
         set(v) = sp.edit().putBoolean("show_bubble", v).apply()
 
+    /** The floating character (a [Characters] id): "classic" (free) or "maya" (premium). */
+    var character: String
+        get() = str("character", Characters.CLASSIC.id)
+        set(v) = sp.edit().putString("character", v).apply()
+
     /** Voice notes: clean them up with the AI provider (grammar, clear rephrasing, a title). */
     var noteCleanup: Boolean
         get() = sp.getBoolean("note_cleanup", true)

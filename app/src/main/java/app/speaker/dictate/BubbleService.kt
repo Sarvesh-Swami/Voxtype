@@ -79,7 +79,8 @@ class BubbleService : Service(), DictationEngine.Listener {
     private lateinit var engine: DictationEngine
     private lateinit var prefs: Prefs
     private lateinit var wm: WindowManager
-    private var bubble: BoyView? = null
+    private var bubble: CharacterBubble? = null
+    private var bubbleCharacter = ""
     private var params: WindowManager.LayoutParams? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -258,15 +259,30 @@ class BubbleService : Service(), DictationEngine.Listener {
         updateMediaState()
         getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification())
         MicTileService.requestUpdate(this)
+        if (state == DictationEngine.State.IDLE) mainHandler.post { swapCharacterIfIdle() }
     }
 
     private fun applySettings() {
         log("Applying settings: showBubble=${prefs.showBubble} islandMedia=${prefs.islandMedia}")
+        swapCharacterIfIdle()
         if (prefs.showBubble && bubble == null && Settings.canDrawOverlays(this)) addBubble()
         if (!prefs.showBubble) removeBubble()
         if (prefs.islandMedia && session == null) startMediaSession()
         if (!prefs.islandMedia) stopMediaSession()
         getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification())
+    }
+
+    /** Shows the character chosen in the app, once nothing is in progress (no session, note, AI work or draft). */
+    private fun swapCharacterIfIdle() {
+        val want = Characters.byId(prefs.character).id
+        if (bubble == null || want == bubbleCharacter) return
+        if (engine.state != DictationEngine.State.IDLE || noteSession || processing || hasDraft) {
+            log("Character change to $want waits until the current session ends")
+            return
+        }
+        log("Character: $bubbleCharacter -> $want")
+        removeBubble()
+        if (prefs.showBubble && Settings.canDrawOverlays(this)) addBubble()
     }
 
     private fun removeBubble() {
@@ -1183,7 +1199,8 @@ class BubbleService : Service(), DictationEngine.Listener {
     private fun addBubble() {
         val w = dp(BUBBLE_W_DP); val h = dp(BUBBLE_H_DP)
         // The boy on a transparent background (no circle behind him), standing at the screen edge.
-        val view = BoyView(this).apply { contentDescription = "VoxType dictation" }
+        bubbleCharacter = Characters.byId(prefs.character).id
+        val view = Characters.create(this, bubbleCharacter).apply { contentDescription = "VoxType dictation" }
         val lp = WindowManager.LayoutParams(
             w, h,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -1228,11 +1245,11 @@ class BubbleService : Service(), DictationEngine.Listener {
     private fun renderBubble() {
         val b = bubble ?: return
         b.mode = when {
-            processing -> BoyView.Mode.THINKING
-            currentState == DictationEngine.State.RECORDING -> BoyView.Mode.LISTENING
-            currentState == DictationEngine.State.WORKING -> BoyView.Mode.THINKING
-            hasDraft -> BoyView.Mode.LISTENING // draft waiting for Send: headphones stay off
-            else -> BoyView.Mode.VIBING
+            processing -> CharacterBubble.Mode.THINKING
+            currentState == DictationEngine.State.RECORDING -> CharacterBubble.Mode.LISTENING
+            currentState == DictationEngine.State.WORKING -> CharacterBubble.Mode.THINKING
+            hasDraft -> CharacterBubble.Mode.LISTENING // draft waiting for Send: headphones stay off
+            else -> CharacterBubble.Mode.VIBING
         }
         b.contentDescription = when {
             noteSession -> "Save the note"

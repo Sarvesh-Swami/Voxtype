@@ -138,6 +138,87 @@ class MainActivity : Activity(), DictationEngine.Listener {
         wireActions()
         applyFlavor()
         setupNotes()
+        setupCharacters()
+    }
+
+    /**
+     * Characters card: one tile per [Characters] entry with a live preview. Tapping a tile makes it the floating
+     * character (a running bubble switches as soon as it's idle). Premium ones show their price; while testing they
+     * are unlocked for everyone ([Characters.PREMIUM_UNLOCKED_FOR_TESTING]).
+     */
+    private fun setupCharacters() {
+        val row = findViewById<LinearLayout>(R.id.rowCharacters)
+        val state = findViewById<TextView>(R.id.txtCharacter)
+        row.removeAllViews()
+        val tiles = mutableListOf<Triple<Characters.Info, LinearLayout, TextView>>()
+        fun refresh() {
+            val current = Characters.byId(prefs.character)
+            state.text = current.name
+            tiles.forEach { (info, tile, status) ->
+                val on = info.id == current.id
+                tile.setBackgroundResource(if (on) R.drawable.bg_char_tile_on else R.drawable.bg_char_tile)
+                status.text = when {
+                    on -> "✓ In use"
+                    info.premium && Characters.PREMIUM_UNLOCKED_FOR_TESTING -> "${info.price} · free while testing"
+                    info.premium -> "${info.price} · 🔒"
+                    else -> "Free · Tap to use"
+                }
+                status.setTextColor(getColor(if (on) R.color.brand else R.color.text_secondary))
+            }
+        }
+        Characters.ALL.forEachIndexed { i, info ->
+            val preview = Characters.create(this, info.id).apply {
+                still = true
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                setBackgroundResource(R.drawable.bg_char_stage)
+            }
+            val status = TextView(this).apply { textSize = 12f; setPadding(dp(2), dp(6), 0, 0) }
+            val nameRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(dp(2), dp(8), 0, 0)
+                addView(TextView(this@MainActivity).apply {
+                    text = info.name; textSize = 15f
+                    setTextColor(getColor(R.color.text_primary)); typeface = android.graphics.Typeface.DEFAULT_BOLD
+                })
+                if (info.premium) addView(TextView(this@MainActivity).apply {
+                    text = "PREMIUM"; textSize = 9f; typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    setTextColor(0xFF3A2A00.toInt()); setBackgroundResource(R.drawable.bg_premium)
+                    setPadding(dp(6), dp(2), dp(6), dp(2))
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) })
+            }
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(8), dp(8), dp(8), dp(10))
+                isClickable = true; isFocusable = true
+                contentDescription = "${info.name}: ${info.tagline}"
+                addView(preview, LinearLayout.LayoutParams(dp(104), dp(184)))
+                addView(nameRow)
+                addView(TextView(this@MainActivity).apply {
+                    text = info.tagline; textSize = 11.5f; maxLines = 2
+                    setTextColor(getColor(R.color.text_secondary)); setPadding(dp(2), dp(2), 0, 0)
+                }, LinearLayout.LayoutParams(dp(104), LinearLayout.LayoutParams.WRAP_CONTENT))
+                addView(status)
+                setOnClickListener {
+                    if (prefs.character == info.id) return@setOnClickListener
+                    if (!Characters.unlocked(info)) { toast("${info.name} is a premium character (${info.price})"); return@setOnClickListener }
+                    prefs.character = info.id
+                    ui("Character chosen: ${info.id}")
+                    preview.mode = CharacterBubble.Mode.VIBING
+                    preview.postDelayed({ preview.mode = CharacterBubble.Mode.LISTENING }, 450)
+                    BubbleService.refresh(this@MainActivity)
+                    refresh()
+                    toast("${info.name} is your floating character")
+                }
+            }
+            row.addView(tile, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                if (i > 0) marginStart = dp(10)
+            })
+            tiles += Triple(info, tile, status)
+            // Show the "laptop open" pose in the store.
+            preview.postDelayed({ preview.mode = CharacterBubble.Mode.LISTENING }, 500L + i * 200L)
+        }
+        refresh()
     }
 
     /** Notes card: start a voice note, open the Notes screen, AI cleanup on/off. */

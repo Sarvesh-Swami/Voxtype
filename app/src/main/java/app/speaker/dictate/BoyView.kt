@@ -1,6 +1,7 @@
 package app.speaker.dictate
 
 import android.animation.ValueAnimator
+import app.speaker.dictate.CharacterBubble.Mode
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.LinearGradient
@@ -32,11 +33,9 @@ import kotlin.math.sin
  *
  * With system animations off he switches between still poses. Visual prototype: .ai-workspace/scratch/chibi-boy.html
  */
-class BoyView(context: Context) : View(context) {
+class BoyView(context: Context) : CharacterBubble(context) {
 
-    enum class Mode { VIBING, LISTENING, THINKING }
-
-    var mode = Mode.VIBING
+    override var mode = Mode.VIBING
         set(v) {
             if (field == v) return
             field = v
@@ -46,18 +45,18 @@ class BoyView(context: Context) : View(context) {
         }
 
     /** Mic level says the user is talking. */
-    var speaking = false
+    override var speaking = false
         set(v) { field = v; if (v) lastNudge = now(); wake() }
 
     /** Mirror so he leans on the right edge and faces left. */
-    var faceLeft = false
+    override var faceLeft = false
         set(v) { if (field != v) { field = v; invalidate() } }
 
     /** New words arrived: keep typing for a moment even if the level detector missed it. */
-    fun nudge() { lastNudge = now(); wake() }
+    override fun nudge() { lastNudge = now(); wake() }
 
     /** Restart the idle vibe (tap, drag, state change). */
-    fun wake() {
+    override fun wake() {
         lastActivity = now()
         removeCallbacks(tick)
         invalidate()
