@@ -81,6 +81,14 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
      */
     var draftMode = false
         private set
+
+    /**
+     * Voice-note session (started with [startNote]): like [draftMode], words are never typed; they go to
+     * [Listener.onDraft] and the listener builds the note.
+     */
+    var noteMode = false
+        private set
+    private var noteNext = false
     private val aiSeq = java.util.concurrent.atomic.AtomicInteger(0)
 
     // Current (unsettled) phrase
@@ -190,6 +198,14 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
         }
     }
 
+    /** Starts a voice-note session (nothing is typed; see [noteMode]). Ignored unless idle. */
+    fun startNote() {
+        Log.i(tag, "startNote() in state=$state")
+        if (state != State.IDLE) return
+        noteNext = true
+        start()
+    }
+
     /** Stops an active session (e.g. the text field lost focus). No-op otherwise. */
     fun stopIfActive(reason: String) {
         if (state == State.RECORDING) stop(reason) else Log.d(tag, "stopIfActive($reason) ignored in state=$state")
@@ -221,6 +237,8 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
     // ---------------- session control ----------------
 
     private fun start() {
+        val asNote = noteNext
+        noteNext = false
         if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             Log.w(tag, "start() refused: RECORD_AUDIO not granted")
             listener.onError("Microphone permission not granted. Open VoxType to grant it.")
@@ -244,7 +262,8 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
         phraseText = ""
         phrasesDone = 0
         phraseErrors = 0
-        draftMode = prefs.polishEnabled
+        noteMode = asNote
+        draftMode = asNote || prefs.polishEnabled
         builtinErrorStreak = 0
         builtinRestarts = 0
         partialCount = 0
@@ -254,7 +273,8 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
             (if (prefs.polishEnabled) " llm=${prefs.llmProvider}/${prefs.llmModel(LlmProvider.from(prefs.llmProvider))}" else "") +
             " autoType=${prefs.autoInsert} a11yConnected=${TypeAccessibilityService.instance != null} " +
             "fieldFocused=${TypeAccessibilityService.instance?.editorActive()} sdk=${Build.VERSION.SDK_INT}")
-        if (draftMode) Log.i(tag, "AI rewrite ON: nothing is typed while you speak; the words go to the draft card " +
+        if (noteMode) Log.i(tag, "VOICE NOTE: nothing is typed; the words build a note that ends with \"save it\" or \"cancel the note\"")
+        else if (draftMode) Log.i(tag, "AI rewrite ON: nothing is typed while you speak; the words go to the draft card " +
             "and the whole text is rewritten in one call when you tap Send")
         try {
             if (provider == SttProvider.BUILTIN) {

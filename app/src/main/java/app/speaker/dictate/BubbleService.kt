@@ -40,6 +40,12 @@ class BubbleService : Service(), DictationEngine.Listener {
         const val ACTION_TOGGLE = "app.speaker.dictate.TOGGLE"
         const val ACTION_QUIT = "app.speaker.dictate.QUIT"
         const val ACTION_REFRESH = "app.speaker.dictate.REFRESH"
+        const val ACTION_NOTE = "app.speaker.dictate.NOTE"
+        const val ACTION_NOTE_SAVE = "app.speaker.dictate.NOTE_SAVE"
+        const val ACTION_NOTE_CANCEL = "app.speaker.dictate.NOTE_CANCEL"
+        /** Voice note ends by itself after this much silence (saved if it has words), or at this length. */
+        private const val NOTE_SILENCE_MS = 45_000L
+        private const val NOTE_MAX_MS = 15 * 60_000L
         private const val CHANNEL_ID = "dictation"
         private const val NOTIF_ID = 1
         private const val CUSTOM_QUIT = "quit"
@@ -52,9 +58,21 @@ class BubbleService : Service(), DictationEngine.Listener {
             if (isRunning) ctx.startService(Intent(ctx, BubbleService::class.java).setAction(ACTION_REFRESH))
         }
 
+        /**
+         * Starts a voice note. From an activity in the foreground (the Notes screen, the main screen) this also
+         * starts the service, which Android 14+ only allows from the foreground for the microphone.
+         */
+        fun startNote(ctx: Context) {
+            val intent = Intent(ctx, BubbleService::class.java).setAction(ACTION_NOTE)
+            if (isRunning) ctx.startService(intent) else ctx.startForegroundService(intent)
+        }
+
         @Volatile var isRunning = false
             private set
         @Volatile var currentState = DictationEngine.State.IDLE
+            private set
+        /** A voice note is being recorded. */
+        @Volatile var noteActive = false
             private set
     }
 
@@ -132,12 +150,23 @@ class BubbleService : Service(), DictationEngine.Listener {
             ACTION_TOGGLE -> { log("Dictate/Stop via notification or tile (state=${engine.state})"); engine.toggle() }
             ACTION_QUIT -> { log("Quit via notification"); stopSelf() }
             ACTION_REFRESH -> applySettings()
+            ACTION_NOTE -> startNoteSession("intent")
+            ACTION_NOTE_SAVE -> endNote(save = true, why = "Save from the notification or tile")
+            ACTION_NOTE_CANCEL -> endNote(save = false, why = "Cancel from the notification")
         }
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
         log("Bubble service stopped")
+        if (noteSession) {
+            // The service is going away mid-note (Quit, bubble stopped): keep what was said.
+            val text = noteText.toString().trim()
+            if (text.isNotEmpty() && noteEnd != NoteEnd.CANCEL) saveNote(text, "service stopped")
+            noteSession = false; noteActive = false
+        }
+        mainHandler.removeCallbacks(noteWatch)
+        hideNoteCard()
         if (TypeAccessibilityService.editorFocusListener === focusListener) TypeAccessibilityService.editorFocusListener = null
         mainHandler.removeCallbacks(stopOnBlur)
         isRunning = false
@@ -172,7 +201,7 @@ class BubbleService : Service(), DictationEngine.Listener {
             if (focused) {
                 sawFieldThisSession = true
                 mainHandler.removeCallbacks(stopOnBlur) // came back (or moved to another field): keep going
-            } else if (!draftSession && prefs.stopOnFocusLoss && engine.state == DictationEngine.State.RECORDING && sawFieldThisSession) {
+            } else if (!draftSession && !noteSession && prefs.stopOnFocusLoss && engine.state == DictationEngine.State.RECORDING && sawFieldThisSession) {
                 // (AI drafts aren't typed live, so leaving the field, or editing the card, doesn't matter.)
                 // Debounced: apps briefly drop and re-take focus, e.g. right after sending a message.
                 mainHandler.postDelayed(stopOnBlur, 1500)
@@ -192,12 +221,15 @@ class BubbleService : Service(), DictationEngine.Listener {
             log("Session started; a text field is ${if (sawFieldThisSession) "focused" else "NOT focused yet"}")
         }
         if (state == DictationEngine.State.RECORDING && previous == DictationEngine.State.IDLE) {
-            draftSession = engine.draftMode
+            noteSession = engine.noteMode
+            draftSession = engine.draftMode && !noteSession
             sendWhenIdle = false; discardWhenIdle = false; typeRawWhenIdle = false
             cardError = null
             if (draftSession) showDraftCard()
+            if (noteSession) noteStarted()
         }
         if (state != DictationEngine.State.RECORDING) mainHandler.removeCallbacks(stopOnBlur)
+        if (state == DictationEngine.State.IDLE && noteSession) noteFinished()
         if (state == DictationEngine.State.IDLE && draftSession) {
             cardLive?.visibility = View.GONE
             when {
@@ -237,6 +269,7 @@ class BubbleService : Service(), DictationEngine.Listener {
 
     private fun removeBubble() {
         hideCard()
+        hideNoteCard()
         hideMenu()
         bubble?.let { runCatching { wm.removeView(it) }.onFailure { e -> log("removeView failed: $e") } }
         bubble = null
@@ -355,6 +388,7 @@ class BubbleService : Service(), DictationEngine.Listener {
 
     override fun onVoice(speaking: Boolean) {
         bubble?.speaking = speaking
+        if (speaking && noteSession) noteLastSpeech = android.os.SystemClock.elapsedRealtime()
     }
 
     // ---- AI rewrite: draft card next to the bubble ----
@@ -388,6 +422,7 @@ class BubbleService : Service(), DictationEngine.Listener {
     private val hasDraft get() = draftText().isNotBlank()
 
     override fun onDraft(phrase: String, isFinal: Boolean) {
+        if (noteSession) { onNoteWords(phrase, isFinal); return }
         if (!draftSession || discardWhenIdle) return
         bubble?.nudge()
         if (card == null) showDraftCard()
@@ -718,6 +753,278 @@ class BubbleService : Service(), DictationEngine.Listener {
         btnClear = null; btnMore = null; btnSend = null; cardParams = null
     }
 
+    // ---- Voice notes ----
+    // A note is a dictation session whose words are collected here, never typed. It ends when the user says
+    // "save it" (or "cancel the note") at the end of a phrase, taps Save/Cancel (note card, notification, tile,
+    // bubble tap = Save), or stays quiet for NOTE_SILENCE_MS. Saved notes go to NoteStore; NoteCleaner then fixes
+    // grammar and rephrases them with the user's AI provider, keeping the original words too.
+
+    private enum class NoteEnd { NONE, SAVE, CANCEL }
+    private var noteSession = false
+    private var noteEnd = NoteEnd.NONE
+    private val noteText = StringBuilder()
+    private var noteLastSpeech = 0L
+    private var noteStartedAt = 0L
+    private var noteCard: LinearLayout? = null
+    private var noteCardText: TextView? = null
+    private var noteCardLive: TextView? = null
+    private var noteCardParams: WindowManager.LayoutParams? = null
+
+    private fun startNoteSession(why: String) {
+        hideMenu()
+        when {
+            noteSession -> { toast("Already taking a note. Say “save it” when you're done"); return }
+            engine.state != DictationEngine.State.IDLE -> { toast("Finish the current dictation first"); return }
+            processing -> { toast("Still processing with AI…"); return }
+        }
+        log("Voice note requested ($why)")
+        cue(NoteCue.START)
+        // Start listening just after the beep, so the recognizer doesn't hear it.
+        mainHandler.postDelayed({ if (engine.state == DictationEngine.State.IDLE) engine.startNote() }, 350)
+    }
+
+    private fun noteStarted() {
+        noteEnd = NoteEnd.NONE
+        noteText.setLength(0)
+        noteStartedAt = android.os.SystemClock.elapsedRealtime()
+        noteLastSpeech = noteStartedAt
+        noteActive = true
+        log("Voice note started: say \"save it\" to save, \"cancel the note\" to discard")
+        showNoteCard()
+        mainHandler.removeCallbacks(noteWatch)
+        mainHandler.postDelayed(noteWatch, 5000)
+        NoteTileService.requestUpdate(this)
+    }
+
+    private fun onNoteWords(phrase: String, isFinal: Boolean) {
+        bubble?.nudge()
+        noteLastSpeech = android.os.SystemClock.elapsedRealtime()
+        if (noteEnd != NoteEnd.NONE) return // the note is already ending; ignore words after the command
+        if (!isFinal) {
+            noteCardLive?.apply { text = "🎤 $phrase"; visibility = View.VISIBLE }
+            moveNoteCard()
+            return
+        }
+        noteCardLive?.visibility = View.GONE
+        val command = NoteCommands.find(phrase)
+        val words = command?.before ?: phrase
+        if (words.isNotBlank()) {
+            val sep = if (noteText.isNotEmpty() && !noteText.last().isWhitespace() && words.first() !in ".,!?;:)") " " else ""
+            noteText.append(sep).append(words)
+        }
+        updateNoteCard()
+        if (command != null) {
+            log("Voice note: heard the ${command.command} command (note ${noteText.length} chars)")
+            noteEnd = if (command.command == NoteCommands.Command.SAVE) NoteEnd.SAVE else NoteEnd.CANCEL
+            engine.stopIfActive("voice note: ${command.command}")
+        }
+    }
+
+    private fun endNote(save: Boolean, why: String) {
+        if (!noteSession) {
+            log("$why: no note in progress")
+            return
+        }
+        log("Voice note: ${if (save) "save" else "cancel"} ($why)")
+        noteEnd = if (save) NoteEnd.SAVE else NoteEnd.CANCEL
+        engine.stopIfActive("voice note ${if (save) "saved" else "cancelled"}")
+    }
+
+    /** Safety stop so the mic never stays open forever if the user forgets to say "save it". */
+    private val noteWatch = object : Runnable {
+        override fun run() {
+            if (!noteSession || engine.state != DictationEngine.State.RECORDING) return
+            val now = android.os.SystemClock.elapsedRealtime()
+            when {
+                now - noteLastSpeech > NOTE_SILENCE_MS -> {
+                    log("Voice note: ${NOTE_SILENCE_MS / 1000} s of silence; ending it")
+                    endNote(save = true, why = "long silence")
+                }
+                now - noteStartedAt > NOTE_MAX_MS -> {
+                    log("Voice note: reached ${NOTE_MAX_MS / 60_000} minutes; saving it")
+                    endNote(save = true, why = "maximum length")
+                }
+                else -> mainHandler.postDelayed(this, 5000)
+            }
+        }
+    }
+
+    /** The note session ended (engine idle): save, discard or report an empty note. */
+    private fun noteFinished() {
+        mainHandler.removeCallbacks(noteWatch)
+        val text = noteText.toString().trim()
+        val end = noteEnd
+        noteSession = false
+        noteActive = false
+        noteEnd = NoteEnd.NONE
+        noteText.setLength(0)
+        hideNoteCard()
+        when {
+            end == NoteEnd.CANCEL -> { log("Voice note discarded (${text.length} chars)"); cue(NoteCue.CANCEL); toast("Note discarded") }
+            text.isEmpty() -> { log("Voice note had no words; nothing saved"); cue(NoteCue.CANCEL); toast("Nothing to save: no words in the note") }
+            else -> saveNote(text, "session ended (${end.name.lowercase()})")
+        }
+        NoteTileService.requestUpdate(this)
+    }
+
+    private fun saveNote(text: String, why: String) {
+        val note = NoteStore.add(this, text)
+        log("Voice note ${note.id} saved ($why): ${text.length} chars")
+        cue(NoteCue.SAVED)
+        if (NoteCleaner.available(prefs)) {
+            toast("🗒 Note saved. Cleaning it up…")
+            NoteCleaner.clean(this, note.id) { n ->
+                toast(if (n.status == Note.Status.CLEAN) "🗒 Note saved: ${n.title}"
+                else "🗒 Note saved as you said it (${n.error ?: "cleanup skipped"}). Retry it in Notes")
+            }
+        } else {
+            NoteCleaner.clean(this, note.id) // records that it was kept as dictated
+            toast("🗒 Note saved")
+        }
+    }
+
+    private enum class NoteCue { START, SAVED, CANCEL }
+
+    /** A short beep and vibration, so the user knows what happened with the screen off or locked. */
+    private fun cue(kind: NoteCue) {
+        runCatching {
+            val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 80)
+            val (tone, ms) = when (kind) {
+                NoteCue.START -> android.media.ToneGenerator.TONE_PROP_BEEP to 150
+                NoteCue.SAVED -> android.media.ToneGenerator.TONE_PROP_ACK to 300
+                NoteCue.CANCEL -> android.media.ToneGenerator.TONE_PROP_NACK to 300
+            }
+            tg.startTone(tone, ms)
+            mainHandler.postDelayed({ runCatching { tg.release() } }, 800)
+        }.onFailure { log("Note cue tone failed: $it") }
+        runCatching {
+            val vib = if (Build.VERSION.SDK_INT >= 31) {
+                getSystemService(android.os.VibratorManager::class.java).defaultVibrator
+            } else {
+                @Suppress("DEPRECATION") getSystemService(android.os.Vibrator::class.java)
+            }
+            val effect = when (kind) {
+                NoteCue.START -> android.os.VibrationEffect.createOneShot(40, android.os.VibrationEffect.DEFAULT_AMPLITUDE)
+                NoteCue.SAVED -> android.os.VibrationEffect.createWaveform(longArrayOf(0, 40, 90, 40), -1)
+                NoteCue.CANCEL -> android.os.VibrationEffect.createOneShot(160, android.os.VibrationEffect.DEFAULT_AMPLITUDE)
+            }
+            vib?.vibrate(effect)
+        }.onFailure { log("Note cue vibration failed: $it") }
+    }
+
+    /** Dark card beside the bubble: the note so far, the live words, how to finish, Cancel and Save. */
+    private fun showNoteCard() {
+        if (bubble == null || noteCard != null) return
+        val w = cardWidth()
+        fun chip(label: String, primary: Boolean, onTap: () -> Unit) = TextView(this).apply {
+            text = label
+            textSize = 13f
+            setTextColor(if (primary) 0xFF202124.toInt() else 0xFFFFFFFF.toInt())
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(if (primary) 0xFFFFD23F.toInt() else 0x33FFFFFF)
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(6) }
+            setOnClickListener { onTap() }
+        }
+        val title = TextView(this).apply {
+            text = "🗒 New note"
+            textSize = 13f
+            setTextColor(0xFFFFD23F.toInt())
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+        val body = TextView(this).apply {
+            setTextColor(0xFFFFFFFF.toInt())
+            textSize = 15f
+            maxLines = 6
+            ellipsize = android.text.TextUtils.TruncateAt.START // newest words stay visible
+            maxWidth = w
+            hint = "Speak… your note appears here"
+            setHintTextColor(0x80FFFFFF.toInt())
+            setPadding(0, dp(6), 0, 0)
+        }
+        val live = TextView(this).apply {
+            setTextColor(0xB3FFFFFF.toInt())
+            textSize = 13f
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.START
+            maxWidth = w
+            setPadding(0, dp(4), 0, 0)
+            visibility = View.GONE
+        }
+        val help = TextView(this).apply {
+            text = "Say “save it” to save, or “cancel the note”"
+            textSize = 12f
+            setTextColor(0xFF8AB4F8.toInt())
+            maxWidth = w
+            setPadding(0, dp(6), 0, 0)
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, dp(8), 0, 0)
+            addView(chip("✕ Cancel", false) { endNote(save = false, why = "Cancel button") })
+            addView(chip("💾 Save", true) { endNote(save = true, why = "Save button") })
+        }
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            minimumWidth = w
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(0xF0202124.toInt())
+            }
+            elevation = dp(4).toFloat()
+            addView(title); addView(body); addView(live); addView(help); addView(row)
+        }
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START }
+        runCatching { wm.addView(layout, lp) }
+            .onSuccess {
+                noteCard = layout; noteCardText = body; noteCardLive = live; noteCardParams = lp
+                updateNoteCard()
+            }
+            .onFailure { log("Note card could not be shown: $it") }
+    }
+
+    private fun updateNoteCard() {
+        noteCardText?.text = noteText.toString()
+        moveNoteCard()
+    }
+
+    /** Beside the bubble, on the side facing the middle of the screen (same place as the AI draft card). */
+    private fun moveNoteCard() {
+        val c = noteCard ?: return
+        val lp = noteCardParams ?: return
+        val bp = params ?: return
+        c.measure(
+            View.MeasureSpec.makeMeasureSpec(screenSize().first, View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.UNSPECIFIED
+        )
+        val bw = dp(BUBBLE_W_DP); val bh = dp(BUBBLE_H_DP)
+        val (sw, sh) = screenSize()
+        lp.x = if (bp.x + bw / 2 > sw / 2) bp.x - c.measuredWidth else bp.x + bw
+        lp.y = (bp.y + (bh - c.measuredHeight) / 2).coerceIn(dp(24), (sh - c.measuredHeight - dp(24)).coerceAtLeast(dp(24)))
+        runCatching { wm.updateViewLayout(c, lp) }
+    }
+
+    private fun hideNoteCard() {
+        noteCard?.let { runCatching { wm.removeView(it) } }
+        noteCard = null; noteCardText = null; noteCardLive = null; noteCardParams = null
+    }
+
+    private fun openNotes() {
+        log("Opening Notes")
+        startActivity(Intent(this, NotesActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
     // ---- Long-press quick menu ----
 
     private var menu: LinearLayout? = null
@@ -730,9 +1037,13 @@ class BubbleService : Service(), DictationEngine.Listener {
         log("Bubble long-press: quick menu")
         bubble?.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
         val aiOn = prefs.polishEnabled
+        val noteItem = if (noteSession) "💾 Save the note" to { endNote(save = true, why = "Quick menu") }
+        else "🗒 Take a note" to { startNoteSession("quick menu") }
         showPopup(listOf(
+            noteItem,
             (if (aiOn) "✨ Turn AI rewrite off" else "✨ Turn AI rewrite on") to { setAiRewrite(!aiOn) },
             "📝 Prompt: ${Prompts.activeName(prefs)}" to { showPromptMenu() },
+            "📒 My notes" to { openNotes() },
             "⚙ Open VoxType" to { openApp() },
         ))
     }
@@ -882,6 +1193,8 @@ class BubbleService : Service(), DictationEngine.Listener {
             log("Bubble tap (state=${engine.state} draft=$draftSession hasDraft=$hasDraft processing=$processing)")
             hideMenu()
             when {
+                // Voice note: the bubble is the Save button.
+                noteSession -> endNote(save = true, why = "Bubble tap")
                 processing -> toast("Still processing with AI…")
                 // AI mode: the bubble is the Send button (stops listening first).
                 draftSession && engine.state != DictationEngine.State.IDLE -> sendOrStop("Bubble tap")
@@ -907,6 +1220,7 @@ class BubbleService : Service(), DictationEngine.Listener {
             else -> BoyView.Mode.VIBING
         }
         b.contentDescription = when {
+            noteSession -> "Save the note"
             processing -> "Processing with AI"
             currentState == DictationEngine.State.IDLE && hasDraft -> "Send to AI"
             currentState == DictationEngine.State.IDLE -> "Start dictation"
@@ -980,7 +1294,7 @@ class BubbleService : Service(), DictationEngine.Listener {
                         lp.x = startX + dx.toInt()
                         lp.y = startY + dy.toInt()
                         wm.updateViewLayout(v, lp)
-                        moveCard()
+                        moveCard(); moveNoteCard()
                     }
                 }
                 MotionEvent.ACTION_UP -> {
@@ -999,7 +1313,7 @@ class BubbleService : Service(), DictationEngine.Listener {
                             val rawX = lp.x; val rawY = lp.y
                             clampOnScreen(lp, v.width, v.height, snap = true)
                             wm.updateViewLayout(v, lp)
-                            moveCard()
+                            moveCard(); moveNoteCard()
                             prefs.bubbleX = lp.x; prefs.bubbleY = lp.y
                             log("Bubble dragged to x=$rawX y=$rawY -> docked at x=${lp.x} y=${lp.y} (${heldMs}ms)")
                         }
@@ -1044,6 +1358,22 @@ class BubbleService : Service(), DictationEngine.Listener {
             this, 2, Intent(this, BubbleService::class.java).setAction(ACTION_QUIT), flags
         )
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), flags)
+        if (noteSession) {
+            val save = PendingIntent.getService(this, 4, Intent(this, BubbleService::class.java).setAction(ACTION_NOTE_SAVE), flags)
+            val cancel = PendingIntent.getService(this, 5, Intent(this, BubbleService::class.java).setAction(ACTION_NOTE_CANCEL), flags)
+            return Notification.Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_mic)
+                .setContentTitle("🗒 Taking a note…")
+                .setContentText("Say “save it” when you're done, or “cancel the note”")
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setContentIntent(open)
+                .addAction(Notification.Action.Builder(null, "💾 Save", save).build())
+                .addAction(Notification.Action.Builder(null, "✕ Cancel", cancel).build())
+                .build()
+        }
+        val note = PendingIntent.getService(this, 3, Intent(this, BubbleService::class.java).setAction(ACTION_NOTE), flags)
         val (text, action) = when (currentState) {
             DictationEngine.State.IDLE -> "Ready. Tap the bubble or Dictate" to "🎤 Dictate"
             DictationEngine.State.RECORDING -> "Listening continuously. Tap Stop when done" to "⏹ Stop"
@@ -1071,12 +1401,16 @@ class BubbleService : Service(), DictationEngine.Listener {
                 .setCategory(Notification.CATEGORY_TRANSPORT)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .addAction(Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, icon), action, toggle).build())
+            if (currentState == DictationEngine.State.IDLE) {
+                builder.addAction(Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_copy), "🗒 Note", note).build())
+            }
+            builder
                 .addAction(Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_clear), "Quit", quit).build())
                 .setStyle(Notification.MediaStyle().setMediaSession(s.sessionToken).setShowActionsInCompactView(0))
         } else {
-            builder
-                .addAction(Notification.Action.Builder(null, action, toggle).build())
-                .addAction(Notification.Action.Builder(null, "Quit", quit).build())
+            builder.addAction(Notification.Action.Builder(null, action, toggle).build())
+            if (currentState == DictationEngine.State.IDLE) builder.addAction(Notification.Action.Builder(null, "🗒 Note", note).build())
+            builder.addAction(Notification.Action.Builder(null, "Quit", quit).build())
         }
         return builder.build()
     }

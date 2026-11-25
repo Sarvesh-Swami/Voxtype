@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Short vibration when a voice note starts, is saved or is cancelled (works with the screen locked). -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- No REQUEST_INSTALL_PACKAGES here: Google Play forbids self-updating. Only debug builds with the
          private, git-ignored dev-local/android/AndroidManifest.xml add it, for the sideload-only Update button. -->
 
@@ -38,6 +40,13 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".NotesActivity"
+            android:exported="false"
+            android:label="Notes"
+            android:parentActivityName=".MainActivity"
+            android:windowSoftInputMode="adjustResize" />
+
         <service
             android:name=".BubbleService"
             android:exported="false"
@@ -61,6 +70,17 @@
             android:exported="true"
             android:icon="@drawable/ic_mic"
             android:label="Dictate"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".NoteTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_copy"
+            android:label="Take a note"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />

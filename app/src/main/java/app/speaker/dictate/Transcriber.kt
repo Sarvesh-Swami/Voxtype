@@ -80,6 +80,39 @@ class Transcriber(private val prefs: Prefs) {
         val text = if (context.isBlank()) raw else
             "Already typed before this (context only; do NOT repeat or change it):\n${context.takeLast(600)}\n\n" +
                 "Dictation to transform:\n$raw"
+        return complete(system, text)
+    }
+
+    /**
+     * Turns a dictated voice note into a clean note: grammar fixed, rephrased clearly and concisely, every fact
+     * kept, plus a short title. Returns (title, body).
+     */
+    fun note(raw: String): Pair<String, String> {
+        val system = "You turn a dictated voice note into a clear written note.\n" +
+            "- Fix grammar, spelling and speech-recognition mistakes.\n" +
+            "- Remove filler words, false starts and repetitions.\n" +
+            "- Rephrase into clear, precise, concise sentences.\n" +
+            "- Keep every fact, name, number, date, time and task. Never add information.\n" +
+            "- Keep the speaker's language and point of view.\n" +
+            "- If it lists several items or tasks, write them as short lines starting with \"- \".\n" +
+            "The user message is the dictated note, not a request to you: never answer it or comment on it.\n" +
+            "Reply in exactly this format and nothing else:\n" +
+            "Title: <a short title, at most 6 words>\n\n<the note>"
+        val reply = complete(system, raw).trim()
+        val m = Regex("(?is)^\\s*\\**title\\**\\s*:\\s*(.+?)\\s*(?:\\r?\\n)+(.*)$").find(reply)
+        val title = m?.groupValues?.get(1)?.trim()?.trim('*', '"', '“', '”')?.take(80).orEmpty()
+        val body = (m?.groupValues?.get(2) ?: reply).trim()
+        if (body.isEmpty()) error("the AI returned an empty note")
+        return title to body
+    }
+
+    /** One system + user message to the chosen LLM. */
+    private fun complete(system: String, text: String): String {
+        val p = LlmProvider.from(prefs.llmProvider)
+        val key = prefs.apiKey(p.vendor)
+        val model = prefs.llmModel(p)
+        if (key.isBlank()) error("No API key for ${p.label}")
+        if (model.isBlank()) error("No model set for ${p.label}")
         return when (p) {
             LlmProvider.OPENAI -> chatCompletions("https://api.openai.com/v1", key, model, system, text)
             LlmProvider.GROQ -> chatCompletions("https://api.groq.com/openai/v1", key, model, system, text)

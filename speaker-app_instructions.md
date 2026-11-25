@@ -91,6 +91,16 @@ The public website is a separate repo: `D:\Projects\speaker-website` (GitHub Pag
   VIBING: headphones on, laptop closed at his side (goes still after 30 s). LISTENING: headphones to the neck, raises
   and opens the laptop (only the lid's back is visible), screen light on his face, types on `onVoice(true)`/`nudge()`.
   THINKING: same pose, light pulses. Prototype for visual checks: `.ai-workspace/scratch/chibi-boy.html`.
+- Voice notes (`Notes.kt`, `NotesActivity`, `NoteTileService`): `BubbleService.startNote()` / `ACTION_NOTE` starts
+  `DictationEngine.startNote()` (`noteMode`: words go to `onDraft`, never typed). `BubbleService` collects them, shows a
+  note card beside the bubble, and ends the note on `NoteCommands` ("save it", "save the note", "cancel the note",
+  "forget it", a lone "cancel"; only at the END of a finished phrase), Save/Cancel (card, notification, Note tile,
+  bubble tap = Save), or after 45 s of silence / 15 min. Beep + vibration on start/save/cancel (works locked).
+  `NoteStore` = JSON file in filesDir (not backed up). `NoteCleaner` sends the text to the user's LLM via
+  `Transcriber.note()` (Title + clean body); failures stay `PENDING` and retry when Notes opens; original words kept.
+  Starting from the tile when the service isn't running opens `NotesActivity` with `EXTRA_TAKE_NOTE` (mic FGS must
+  start from the foreground). Phase 2 (planned, not built): a custom wake word ("Hey Voxy") via on-device
+  sherpa-onnx keyword spotting.
 - `BubbleService`: microphone-type foreground service; overlay bubble, notification, optional MediaSession for
   the island/media controls (hardware media buttons are ignored so they can't start the mic).
 - `MicTileService`: Quick Settings tile that toggles the running service.

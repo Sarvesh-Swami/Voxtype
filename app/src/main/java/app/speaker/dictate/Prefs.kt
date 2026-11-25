@@ -113,6 +113,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("show_bubble", true)
         set(v) = sp.edit().putBoolean("show_bubble", v).apply()
 
+    /** Voice notes: clean them up with the AI provider (grammar, clear rephrasing, a title). */
+    var noteCleanup: Boolean
+        get() = sp.getBoolean("note_cleanup", true)
+        set(v) = sp.edit().putBoolean("note_cleanup", v).apply()
+
     var stopOnFocusLoss: Boolean
         get() = sp.getBoolean("stop_on_focus_loss", true)
         set(v) = sp.edit().putBoolean("stop_on_focus_loss", v).apply()

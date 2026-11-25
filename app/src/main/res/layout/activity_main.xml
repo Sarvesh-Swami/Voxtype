@@ -254,6 +254,53 @@
                     android:text="Show the floating bubble" />
             </LinearLayout>
 
+            <!-- ===== Voice notes (MainActivity.setupNotes) ===== -->
+            <LinearLayout style="@style/Card">
+
+                <LinearLayout style="@style/CardHeader">
+
+                    <ImageView
+                        style="@style/CardIcon"
+                        android:src="@drawable/ic_copy" />
+
+                    <TextView
+                        style="@style/CardTitle"
+                        android:text="Notes" />
+
+                    <TextView
+                        android:id="@+id/txtNotesCount"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="sans-serif-medium"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <TextView
+                    style="@style/Body"
+                    android:layout_marginTop="10dp"
+                    android:text="Speak a note, then say “save it” (or “cancel the note”). VoxType fixes the grammar and rephrases it clearly, and keeps your own words too. Also from the bubble’s menu, the notification or the “Take a note” Quick Settings tile." />
+
+                <Button
+                    android:id="@+id/btnTakeNote"
+                    style="@style/ButtonPrimary"
+                    android:layout_marginTop="16dp"
+                    android:text="🎤  Take a note" />
+
+                <Button
+                    android:id="@+id/btnOpenNotes"
+                    style="@style/ButtonTonal"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="10dp"
+                    android:text="Open my notes" />
+
+                <Switch
+                    android:id="@+id/swNoteCleanup"
+                    style="@style/SwitchRow"
+                    android:layout_marginTop="12dp"
+                    android:text="Clean up notes with AI (grammar, clear and short)" />
+            </LinearLayout>
+
             <!-- ===== Speech engine ===== -->
             <LinearLayout style="@style/Card">
 

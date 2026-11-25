@@ -137,6 +137,34 @@ class MainActivity : Activity(), DictationEngine.Listener {
         loadSettings()
         wireActions()
         applyFlavor()
+        setupNotes()
+    }
+
+    /** Notes card: start a voice note, open the Notes screen, AI cleanup on/off. */
+    private fun setupNotes() {
+        findViewById<Button>(R.id.btnTakeNote).setOnClickListener {
+            ui("Tap: Take a note")
+            if (!hasMic()) { toast("Allow the microphone first"); requestPerms(); return@setOnClickListener }
+            if (BubbleService.noteActive) { toast("Already taking a note. Say “save it” when you're done"); return@setOnClickListener }
+            saveSettings()
+            BubbleService.startNote(this)
+            toast("Listening… say your note, then “save it”")
+            findViewById<View>(R.id.btnTakeNote).postDelayed({ refreshStatus() }, 500)
+        }
+        findViewById<Button>(R.id.btnOpenNotes).setOnClickListener {
+            ui("Tap: Open my notes")
+            startActivity(Intent(this, NotesActivity::class.java))
+        }
+        findViewById<Switch>(R.id.swNoteCleanup).apply {
+            isChecked = prefs.noteCleanup
+            setOnCheckedChangeListener { _, on -> prefs.noteCleanup = on; ui("Notes AI cleanup ${if (on) "on" else "off"}") }
+        }
+        refreshNotesCount()
+    }
+
+    private fun refreshNotesCount() {
+        val n = NoteStore.count(this)
+        findViewById<TextView>(R.id.txtNotesCount).text = if (n == 1) "1 note" else "$n notes"
     }
 
     /** Without dev tools (all release builds): hide the sideload Update button and the remote-log URL. */
@@ -244,6 +272,7 @@ class MainActivity : Activity(), DictationEngine.Listener {
         if (edtPrompt.text.toString().trim() != prefs.polishPrompt.trim()) edtPrompt.setText(prefs.polishPrompt)
         refreshPromptLabel()
         refreshStatus()
+        refreshNotesCount()
         if (BuildConfig.DEV_TOOLS) Updater.check(this) { info ->
             if (info != null && info.versionCode > BuildConfig.VERSION_CODE) {
                 btnUpdate.text = "Update to v${info.versionName}"
@@ -879,6 +908,8 @@ class MainActivity : Activity(), DictationEngine.Listener {
                     "• AI rewrite (optional): when you tap Send, your transcribed text and your prompt go to the AI " +
                     "provider you chose. If \"Keep recent dictations\" is on, your last 50 dictations and their AI versions are kept on " +
                     "this phone only (never sent or backed up) until you clear them.\n" +
+                    "• Notes: kept on this phone only (never backed up) until you delete them. If AI cleanup is on, " +
+                    "the note's text is sent to the AI provider you chose to fix grammar and rephrase it.\n" +
                     "• API keys and settings stay on this phone (not backed up) and go only to that provider.\n" +
                     "• Accessibility: only types your dictation into the focused field; nothing is read or collected.\n" +
                     "• Display over other apps: shows the floating mic bubble.\n\n" +
