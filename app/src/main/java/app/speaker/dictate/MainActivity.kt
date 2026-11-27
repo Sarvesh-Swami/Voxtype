@@ -153,7 +153,7 @@ class MainActivity : Activity(), DictationEngine.Listener {
         addSaveButton(edtSttModel, { prefs.sttModel(shownStt) }) { prefs.setSttModel(shownStt, it); true }
         addSaveButton(edtLanguage, { prefs.language }) { prefs.language = it; true }
         addSaveButton(edtLlmModel, { prefs.llmModel(shownLlm) }) { prefs.setLlmModel(shownLlm, it); true }
-        addSaveButton(edtPrompt, { prefs.polishPrompt }) { prefs.polishPrompt = it; refreshPromptLabel(); true }
+        addSaveButton(edtPrompt, { prefs.polishPrompt }) { prefs.polishPrompt = it; promptShown = prefs.polishPrompt; refreshPromptLabel(); true }
         addSaveButton(edtCustomUrl, { prefs.customBaseUrl }) { prefs.customBaseUrl = it; true }
         keyFields.forEach { (vendor, field) ->
             addSaveButton(field, { prefs.apiKey(vendor) }) { prefs.setApiKey(vendor, it); true }
@@ -506,7 +506,7 @@ class MainActivity : Activity(), DictationEngine.Listener {
         // The bubble's quick menu can switch AI rewrite or the prompt while this screen is in the background.
         // Pick those up now, or onPause would save the stale values over them.
         if (swPolish.isChecked != prefs.polishEnabled) swPolish.isChecked = prefs.polishEnabled
-        if (edtPrompt.text.toString().trim() != prefs.polishPrompt.trim()) edtPrompt.setText(prefs.polishPrompt)
+        if (edtPrompt.text.toString().trim() != prefs.polishPrompt.trim()) showPrompt()
         refreshPromptLabel()
         refreshStatus()
         refreshNotesCount()
@@ -698,7 +698,7 @@ class MainActivity : Activity(), DictationEngine.Listener {
                 saved = true
                 val p = field.text.toString().trim()
                 prefs.polishPrompt = p // blank falls back to the default clean-up prompt
-                edtPrompt.setText(prefs.polishPrompt)
+                showPrompt()
                 refreshPromptLabel()
                 prefs.polishEnabled = true
                 ui("Prompt in use: \"${Prompts.activeName(prefs)}\" (${p.length} chars, AI rewrite on)")
@@ -978,11 +978,19 @@ class MainActivity : Activity(), DictationEngine.Listener {
         swIsland.isChecked = prefs.islandMedia
         swShowBubble.isChecked = prefs.showBubble
         findViewById<Switch>(R.id.swHistory).isChecked = prefs.keepHistory
-        edtPrompt.setText(prefs.polishPrompt)
+        showPrompt()
         refreshPromptLabel()
         edtCustomUrl.setText(prefs.customBaseUrl)
         keyFields.forEach { (vendor, field) -> field.setText(prefs.apiKey(vendor)) }
         edtLogUrl.setText(prefs.logUrlField)
+    }
+
+    /** The prompt text this screen last showed from the settings (to tell the user's edits from the bubble's). */
+    private var promptShown = ""
+
+    private fun showPrompt() {
+        promptShown = prefs.polishPrompt
+        edtPrompt.setText(promptShown)
     }
 
     private fun saveSettings() {
@@ -991,10 +999,12 @@ class MainActivity : Activity(), DictationEngine.Listener {
         prefs.llmProvider = shownLlm.id
         prefs.setLlmModel(shownLlm, edtLlmModel.text.toString())
         prefs.language = edtLanguage.text.toString()
-        prefs.polishEnabled = swPolish.isChecked
+        // AI rewrite on/off is saved the moment it's switched (here or from the bubble's menu): not re-saved here,
+        // or leaving this screen would undo a change made from the bubble meanwhile.
         prefs.autoInsert = swAutoType.isChecked
         prefs.stopOnFocusLoss = swStopOnBlur.isChecked
-        prefs.polishPrompt = edtPrompt.text.toString()
+        // Only if it was edited on this screen: the bubble's menu may have switched the prompt meanwhile.
+        if (edtPrompt.text.toString() != promptShown) prefs.polishPrompt = edtPrompt.text.toString()
         prefs.customBaseUrl = edtCustomUrl.text.toString()
         keyFields.forEach { (vendor, field) -> prefs.setApiKey(vendor, field.text.toString()) }
         prefs.logUrl = edtLogUrl.text.toString()
@@ -1054,9 +1064,11 @@ class MainActivity : Activity(), DictationEngine.Listener {
             .setMessage(
                 "VoxType uses Android's Accessibility service to type the words you dictate into the text " +
                     "field you're using in any app, the way a keyboard does.\n\n" +
-                    "• It only types when you start dictation.\n" +
-                    "• It does not read, collect, store or share your screen content or anything you type.\n" +
-                    "• No data from this service leaves your phone.\n\n" +
+                    "• It only types when you start dictation. It also notices when a text field gets focus, so dictation " +
+                    "can stop when you leave the field.\n" +
+                    "• To put your words in the right place, it looks only at the field you're dictating into: the cursor " +
+                    "position and the text next to it (on Android 12 and older, that field's text).\n" +
+                    "• It doesn't read the rest of your screen, and nothing from it is stored, shared or leaves your phone.\n\n" +
                     "On the next screen, open “VoxType auto-type” and turn it on. You can turn it off any time " +
                     "in Settings → Accessibility."
             )
@@ -1152,7 +1164,8 @@ class MainActivity : Activity(), DictationEngine.Listener {
                     "• Notes: kept on this phone only (never backed up) until you delete them. If AI cleanup is on, " +
                     "the note's text is sent to the AI provider you chose to fix grammar and rephrase it.\n" +
                     "• API keys and settings stay on this phone (not backed up) and go only to that provider.\n" +
-                    "• Accessibility: only types your dictation into the focused field; nothing is read or collected.\n" +
+                    "• Accessibility: types your dictation into the focused field. It looks only at that field (cursor position and " +
+                    "nearby text) to place your words; nothing from it is stored or sent.\n" +
                     "• Display over other apps: shows the floating mic bubble.\n\n" +
                     "Providers handle your data under their own privacy policies."
             )

@@ -30,6 +30,12 @@ fun spoken(text: CharSequence): String =
     if (BuildConfig.DEV_TOOLS) "\"${text.take(200)}\"" else "<${text.length} chars>"
 
 /**
+ * Which app a text field belongs to, in logs. Dev builds log the package (to debug typing in a given app); Play
+ * builds don't, so the log never becomes a trail of the apps someone used.
+ */
+fun appInLog(pkg: CharSequence?): String = if (BuildConfig.DEV_TOOLS) pkg?.toString() ?: "null" else "<app>"
+
+/**
  * Keeps a local ring of this app's own logcat for the user-initiated "Copy / Share logs" buttons.
  *
  * Debug builds with dev-local/ only (DEV_TOOLS): also streams it to the "log URL" (the PC via ngrok).

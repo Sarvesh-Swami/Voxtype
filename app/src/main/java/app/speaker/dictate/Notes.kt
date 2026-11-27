@@ -175,15 +175,16 @@ object NoteCommands {
             "(?:cancel|discard|(?:cancel|discard|delete|scrap|forget)\\s+(?:it|this|that))(?:\\s+(?:now|please))?[\\s.!?]*$"
     )
 
-    // "take a note" (and similar) at the START of a dictation turns it into a voice note.
+    // "take a note" (and similar) at the START of a dictation turns it into a voice note. Not "note that…" or
+    // "write a note to…": those are ordinary ways to start a sentence in an email or a message.
     private val start = Regex(
         "(?i)^\\s*(?:(?:ok(?:ay)?|hey|so|um+|uh+|please)[\\s,]+)?" +
-            "(?:(?:take|make|start|create|write)\\s+(?:a\\s+|new\\s+|another\\s+)?notes?|new\\s+note|note\\s+(?:this|that)(?:\\s+down)?)" +
+            "(?:(?:take|make|start|create)\\s+(?:a\\s+|new\\s+|another\\s+)?notes?|new\\s+note|note\\s+(?:this|that)\\s+down)" +
             "(?![a-z])[\\s,.:;!?-]*"
     )
     private val starts = listOf(
-        "take a note", "take note", "take notes", "make a note", "new note", "note this", "note that", "start a note",
-        "create a note", "write a note", "take a new note", "take another note",
+        "take a note", "take note", "take notes", "make a note", "new note", "note this down", "note that down", "start a note",
+        "create a note", "take a new note", "take another note",
         "ok take a note", "okay take a note", "so take a note", "hey take a note", "please take a note",
     )
 

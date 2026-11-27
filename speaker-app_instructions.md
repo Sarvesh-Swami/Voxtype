@@ -66,7 +66,9 @@ The public website is a separate repo: `D:\Projects\speaker-website` (GitHub Pag
   `.ai-workspace/logs/device.log`. The ngrok URL lives only in `dev-local/dev.properties`.
 - Only a 2xx from the log server counts as delivered; anything else (ngrok offline 404, 502/503) is retried, so
   logs from an outage arrive later. Never log API keys or auth headers.
-- Dictated words go through `spoken(text)` in logs: full text with DEV_TOOLS, length only in release builds.
+- Dictated words go through `spoken(text)` in logs: full text with DEV_TOOLS, length only in release builds. That
+  includes toasts that show the user's words (`toast(msg, logAs = …)` in BubbleService), provider error bodies and
+  model refusals. App package names go through `appInLog(pkg)` (release logs say `<app>`).
 
 ## Architecture (app/src/main/java/app/speaker/dictate)
 - `DictationEngine`: continuous sessions (tap to start, tap to stop). API providers: `SegmentingRecorder` cuts
@@ -147,6 +149,10 @@ The public website is a separate repo: `D:\Projects\speaker-website` (GitHub Pag
   `Characters.PREMIUM_UNLOCKED_FOR_TESTING = true`:
   before selling, replace with a Google Play Billing subscription check + Restore purchase, and hide prices in builds
   where it can't be bought (website APK).
+- `BubbleService.toggleDictation(source)` is the ONLY way to start/stop a dictation (bubble tap, notification, tile,
+  island, the card's 🎤 More): it ignores starts while a note is starting (`noteStarting`) or the AI is processing.
+  The delayed note start is the `noteStart` Runnable, cancelled in `onDestroy`; `DictationEngine.start()` refuses after
+  `release()`.
 - `BubbleService`: microphone-type foreground service; overlay bubble, notification, optional MediaSession for
   the island/media controls (hardware media buttons are ignored so they can't start the mic).
 - `MicTileService`: Quick Settings tile that toggles the running service.
@@ -165,6 +171,10 @@ The public website is a separate repo: `D:\Projects\speaker-website` (GitHub Pag
   "Other" lets the user type any name.
 
 ## Conventions
+- Settings text fields: `MainActivity.addSaveButton(field, saved, save)` puts a Save button under a field that shows
+  while its text differs from the stored value (fields still also save on leaving the screen). `saveSettings()` must
+  not re-save values the bubble can change (AI rewrite on/off is saved when switched; the prompt only if edited here,
+  see `promptShown`). Notes open read-only (`openNote`) with ✎ Edit (`editNote`).
 - targetSdk 36 means edge-to-edge (no opt-out): the theme has no action bar, and
   `MainActivity.applySystemBarPadding()` pads for system bars + IME. New screens must do the same.
 - Edit source files with the Edit tool, or with .NET `[IO.File]` using UTF-8. PowerShell 5.1's

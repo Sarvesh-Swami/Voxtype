@@ -182,7 +182,15 @@ class WakeListener(private val ctx: Context, private val events: Events) {
             return
         }
         Log.i(TAG, "Wake word: listening for \"$name\" with the on-device recognizer")
-        listen("start")
+        try {
+            listen("start")
+        } catch (e: Exception) {
+            // Don't sit on an open microphone with nothing listening.
+            Log.w(TAG, "Wake word: couldn't start listening: ${e.message}", e)
+            stop("start failed")
+            events.onWakeError(e.message ?: "speech recognizer unavailable", fatal = false)
+            return
+        }
         main.postDelayed(watchdog, 3_000)
     }
 
@@ -233,7 +241,13 @@ class WakeListener(private val ctx: Context, private val events: Events) {
         rmsSeen = false
         lastEventAt = SystemClock.elapsedRealtime()
         Log.i(TAG, "Wake word: startListening ($why) lang=${language()} restart #$restarts")
-        sr.startListening(intent)
+        try {
+            sr.startListening(intent)
+        } catch (e: Exception) {
+            runCatching { pfd.close() } // never handed over: don't leak it
+            listening = false
+            throw e
+        }
         runCatching { audioPfd?.close() } // the recognizer has its own copy now
         audioPfd = pfd
     }

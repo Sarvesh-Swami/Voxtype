@@ -90,7 +90,7 @@ class TypeAccessibilityService : AccessibilityService() {
     private class SpeakerInputMethod(service: AccessibilityService) : InputMethod(service) {
         override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
             super.onStartInput(attribute, restarting)
-            Log.i(TAG, "Text field FOCUSED: pkg=${attribute.packageName} inputType=0x${Integer.toHexString(attribute.inputType)} " +
+            Log.i(TAG, "Text field FOCUSED: pkg=${appInLog(attribute.packageName)} inputType=0x${Integer.toHexString(attribute.inputType)} " +
                 "fieldId=${attribute.fieldId} restarting=$restarting")
             editorFocusListener?.onEditorFocus(true, attribute.packageName)
         }
@@ -134,7 +134,7 @@ class TypeAccessibilityService : AccessibilityService() {
             }
         }
         if (toAdd.isNotEmpty()) ic.commitText(toAdd, 1, null)
-        Log.d(TAG, "IC typed into ${info?.packageName}: -$toDelete +${toAdd.length} ${spoken(toAdd.take(80))} (terminal=$terminalLike)")
+        Log.d(TAG, "IC typed into ${appInLog(info?.packageName)}: -$toDelete +${toAdd.length} ${spoken(toAdd.take(80))} (terminal=$terminalLike)")
         return true
     }
 
@@ -155,7 +155,7 @@ class TypeAccessibilityService : AccessibilityService() {
             Log.i(TAG, "No focused input field")
             return Insert.FAILED
         }
-        Log.i(TAG, "Focused node: pkg=${node.packageName} class=${node.className} editable=${node.isEditable}")
+        Log.i(TAG, "Focused node: pkg=${appInLog(node.packageName)} class=${node.className} editable=${node.isEditable}")
         if (node.isEditable) {
             val existing = if (node.isShowingHintText) "" else node.text?.toString().orEmpty()
             var start = node.textSelectionStart

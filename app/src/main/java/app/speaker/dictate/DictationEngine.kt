@@ -264,6 +264,7 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
     private fun start() {
         val asNote = noteNext
         noteNext = false
+        if (released) { Log.w(tag, "start() ignored: the engine was released"); return }
         if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             Log.w(tag, "start() refused: RECORD_AUDIO not granted")
             listener.onError("Microphone permission not granted. Open VoxType to grant it.")
@@ -333,6 +334,11 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
         } catch (e: Exception) {
             Log.e(tag, "SESSION $session could not start", e)
             builtinActive = false
+            // Release whatever was opened before the failure: the mic stream, the recognizer, a recorder.
+            stopMicPipe("session could not start")
+            runCatching { recognizer?.destroy() }
+            recognizer = null
+            recorder?.let { r -> recorder = null; Thread { runCatching { r.stop() } }.start() }
             setState(State.IDLE)
             micHook?.invoke(false)
             listener.onError("Could not start: ${e.message}")
@@ -366,8 +372,10 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
             Log.i(tag, "Built-in: stopListening() to get the final words (audioSource=$usingAudioSource)")
             if (usingAudioSource) micPipe?.detach() // end of audio stream = end of session
             recognizer?.stopListening()
+            val sid = session
             main.postDelayed({
-                if (state == State.WORKING) {
+                // Only for this session: a quick stop-start-stop must not let this timer cut the next session short.
+                if (state == State.WORKING && sid == session) {
                     Log.w(tag, "Built-in gave no final callback within 4s; finishing anyway")
                     finishAfterQueue()
                 }
@@ -740,7 +748,13 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
         rmsSeenThisListen = false
         Log.i(tag, "Built-in: startListening ($why) restart #$builtinRestarts onDevice=$usingOnDevice " +
             "audioSource=$usingAudioSource lang=${languageFor() ?: "default"} segmented=$segmented muted=${mutedStreams.isNotEmpty()}")
-        sr.startListening(intent)
+        try {
+            sr.startListening(intent)
+        } catch (e: Exception) {
+            runCatching { audioPfd?.close() } // never handed over: don't leak it
+            builtinListening = false
+            throw e
+        }
         // startListening hands the intent over asynchronously, so close our copy of the previous fd only now.
         runCatching { currentAudioPfd?.close() }
         currentAudioPfd = audioPfd

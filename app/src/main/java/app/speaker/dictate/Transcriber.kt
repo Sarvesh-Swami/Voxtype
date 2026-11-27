@@ -134,7 +134,7 @@ class Transcriber(private val prefs: Prefs) {
         val message = choice.getJSONObject("message")
         if (finish != "stop") android.util.Log.w(TAG, "chat/completions finish_reason=$finish model=$model usage=${json.optJSONObject("usage")}")
         message.optString("refusal").takeIf { it.isNotBlank() && it != "null" }?.let {
-            android.util.Log.w(TAG, "Model refused: ${it.take(200)}")
+            android.util.Log.w(TAG, "Model refused: ${spoken(it.take(200))}")
         }
         return message.optString("content").takeIf { it != "null" }.orEmpty()
     }

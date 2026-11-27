@@ -176,7 +176,7 @@ class BubbleService : Service(), DictationEngine.Listener {
         if (failedToStart) return START_NOT_STICKY
         log("onStartCommand action=${intent?.action} flags=$flags startId=$startId state=${engine.state}")
         when (intent?.action) {
-            ACTION_TOGGLE -> { log("Dictate/Stop via notification or tile (state=${engine.state})"); engine.toggle() }
+            ACTION_TOGGLE -> { log("Dictate/Stop via notification or tile (state=${engine.state})"); toggleDictation("Notification/tile") }
             ACTION_QUIT -> { log("Quit via notification"); stopSelf() }
             ACTION_REFRESH -> applySettings()
             ACTION_NOTE -> startNoteSession("intent")
@@ -196,6 +196,8 @@ class BubbleService : Service(), DictationEngine.Listener {
             noteSession = false; noteActive = false
         }
         mainHandler.removeCallbacks(noteWatch)
+        mainHandler.removeCallbacks(noteStart) // a note about to open the mic must not start on a stopped service
+        noteStarting = false
         hideNoteCard()
         runCatching { unregisterReceiver(screenReceiver) }
         mainHandler.removeCallbacks(wakeRetry)
@@ -232,7 +234,7 @@ class BubbleService : Service(), DictationEngine.Listener {
 
     private val focusListener = TypeAccessibilityService.EditorFocusListener { focused, pkg ->
         mainHandler.post {
-            log("Field focus changed: focused=$focused pkg=$pkg (dictation=${engine.state}, stopOnBlur=${prefs.stopOnFocusLoss})")
+            log("Field focus changed: focused=$focused pkg=${appInLog(pkg)} (dictation=${engine.state}, stopOnBlur=${prefs.stopOnFocusLoss})")
             if (focused) {
                 sawFieldThisSession = true
                 mainHandler.removeCallbacks(stopOnBlur) // came back (or moved to another field): keep going
@@ -414,7 +416,7 @@ class BubbleService : Service(), DictationEngine.Listener {
         }
 
         override fun onPhrase(text: String, matched: Boolean) {
-            if (!matched && android.os.SystemClock.elapsedRealtime() < wakeTestUntil) toast("Heard “${text.take(60)}”, not the wake word")
+            if (!matched && android.os.SystemClock.elapsedRealtime() < wakeTestUntil) toast("Heard “${text.take(60)}”, not the wake word", logAs = "Heard ${spoken(text.take(60))}, not the wake word")
         }
 
         override fun onWakeError(message: String, fatal: Boolean) {
@@ -538,7 +540,7 @@ class BubbleService : Service(), DictationEngine.Listener {
         s.setCallback(object : android.media.session.MediaSession.Callback() {
             override fun onPlay() {
                 log("Island/media: PLAY pressed (state=${engine.state})")
-                if (engine.state == DictationEngine.State.IDLE) engine.toggle()
+                if (engine.state == DictationEngine.State.IDLE) toggleDictation("Island play")
             }
             override fun onPause() {
                 log("Island/media: PAUSE pressed (state=${engine.state})")
@@ -898,7 +900,7 @@ class BubbleService : Service(), DictationEngine.Listener {
         val more = chip("🎤 More", false) {
             log("Card: dictate more into the draft")
             finishEditing()
-            if (engine.state == DictationEngine.State.IDLE) engine.toggle()
+            if (engine.state == DictationEngine.State.IDLE) toggleDictation("Card 🎤 More")
         }
         val send = chip("✨ Send", true) { sendOrStop("Send button") }
         val row = LinearLayout(this).apply {
@@ -1021,6 +1023,8 @@ class BubbleService : Service(), DictationEngine.Listener {
     private var noteSession = false
     /** Between asking for a note and its microphone opening (the wake word must not take the mic meanwhile). */
     private var noteStarting = false
+    /** The pending start of the note (cancelled if the service stops before the mic opens). */
+    private var noteStart = Runnable {}
     /** This note was started by the wake word (it goes back to sleep if nothing is said). */
     private var wakeNote = false
     private var noteHeard = false
@@ -1043,10 +1047,25 @@ class BubbleService : Service(), DictationEngine.Listener {
     private var noteCardLive: TextView? = null
     private var noteCardParams: WindowManager.LayoutParams? = null
 
+    /**
+     * Every way of starting or stopping a dictation (bubble tap, notification, tile, island, the card's 🎤 More) goes
+     * through here, so they all respect what's in progress.
+     */
+    private fun toggleDictation(source: String) {
+        if (noteStarting) { log("$source ignored: a note is starting"); return }
+        // A new session while the AI rewrites the last one would add to the draft that the result is about to clear.
+        if (processing && engine.state == DictationEngine.State.IDLE) {
+            log("$source ignored: still processing with AI")
+            toast("Still processing with AI…")
+            return
+        }
+        engine.toggle()
+    }
+
     private fun startNoteSession(why: String, words: String = "", fromWake: Boolean = false) {
         hideMenu()
         when {
-            noteSession -> { toast("Already taking a note. Say “save it” when you're done"); return }
+            noteSession || noteStarting -> { toast("Already taking a note. Say “save it” when you're done"); return }
             engine.state != DictationEngine.State.IDLE -> { toast("Finish the current dictation first"); return }
             processing -> { toast("Still processing with AI…"); return }
         }
@@ -1063,11 +1082,18 @@ class BubbleService : Service(), DictationEngine.Listener {
         }
         // Start listening just after the sound, so the recognizer doesn't hear it (and, after the wake word, once
         // the phone's speech service has let go of the wake listener).
-        mainHandler.postDelayed({
+        mainHandler.removeCallbacks(noteStart)
+        noteStart = Runnable {
             noteStarting = false
+            if (!isRunning) return@Runnable // quit meanwhile
             if (engine.state == DictationEngine.State.IDLE && !noteSession) engine.startNote(words)
-            if (engine.state == DictationEngine.State.IDLE && !noteSession) { wakeNote = false; hideBalloon(); renderBubble(); updateWake() }
-        }, if (fromWake) MIC_HANDOVER_MS else 350L)
+            if (!noteSession) {
+                // It didn't become a note (the start failed): don't leave the balloon or the wake-note flag behind.
+                log("Voice note didn't start ($why)")
+                wakeNote = false; hideBalloon(); renderBubble(); updateWake()
+            }
+        }
+        mainHandler.postDelayed(noteStart, if (fromWake) MIC_HANDOVER_MS else 350L)
     }
 
     private fun noteStarted() {
@@ -1118,7 +1144,9 @@ class BubbleService : Service(), DictationEngine.Listener {
     override fun onNoteCommand(rest: String) {
         log("Dictation started with \"take a note\": saving it to Notes instead of typing (${rest.length} chars after the command)")
         mainHandler.removeCallbacks(stopOnBlur) // notes don't need a text field
-        if (draftSession) { draftSession = false; clearDraft(); hideCard() } // AI rewrite mode: no draft card for a note
+        // AI rewrite mode: no draft card during a note. A draft already waiting (🎤 More) is kept aside, not deleted,
+        // and its card comes back when the note ends.
+        if (draftSession) { draftSession = false; hideCard() }
         noteSession = true
         noteStarted()
         cue(NoteCue.START)
@@ -1182,6 +1210,10 @@ class BubbleService : Service(), DictationEngine.Listener {
             }
             else -> { saveNote(text, "session ended (${end.name.lowercase()})"); showBalloon("Saved! ✓", hideAfterMs = 1_500) }
         }
+        if (hasDraft && card == null) {
+            log("Voice note over: showing the AI draft that was waiting (${draftText().length} chars)")
+            showDraftCard()
+        }
         NoteTileService.requestUpdate(this)
     }
 
@@ -1192,8 +1224,8 @@ class BubbleService : Service(), DictationEngine.Listener {
         if (NoteCleaner.available(prefs)) {
             toast("🗒 Note saved. Cleaning it up…")
             NoteCleaner.clean(this, note.id) { n ->
-                toast(if (n.status == Note.Status.CLEAN) "🗒 Note saved: ${n.title}"
-                else "🗒 Note saved as you said it (${n.error ?: "cleanup skipped"}). Retry it in Notes")
+                if (n.status == Note.Status.CLEAN) toast("🗒 Note saved: ${n.title}", logAs = "🗒 Note saved: ${spoken(n.title)}")
+                else toast("🗒 Note saved as you said it (${n.error ?: "cleanup skipped"}). Retry it in Notes")
             }
         } else {
             NoteCleaner.clean(this, note.id) // records that it was kept as dictated
@@ -1520,7 +1552,7 @@ class BubbleService : Service(), DictationEngine.Listener {
                 // AI mode: the bubble is the Send button (stops listening first).
                 draftSession && engine.state != DictationEngine.State.IDLE -> sendOrStop("Bubble tap")
                 engine.state == DictationEngine.State.IDLE && hasDraft -> sendDraft("Bubble tap")
-                else -> engine.toggle()
+                else -> toggleDictation("Bubble tap")
             }
         }
         wm.addView(view, lp)
@@ -1742,12 +1774,13 @@ class BubbleService : Service(), DictationEngine.Listener {
     private var lastToastAt = 0L
 
     /** Skips repeats of the same message within 5 s so errors don't stack up for minutes. */
-    private fun toast(msg: String) {
+    /** [logAs]: what goes in the log instead of [msg] when the message shows the user's own words. */
+    private fun toast(msg: String, logAs: String = msg) {
         val now = System.currentTimeMillis()
         if (msg == lastToast && now - lastToastAt < 5000) return
         lastToast = msg
         lastToastAt = now
-        log("Toast: $msg")
+        log("Toast: $logAs")
         Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
     }
 }
