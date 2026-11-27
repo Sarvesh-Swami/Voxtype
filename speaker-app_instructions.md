@@ -146,7 +146,10 @@ The public website is a separate repo: `D:\Projects\speaker-website` (GitHub Pag
   from the service thanks to the overlay permission. Step 2: "call X" (ACTION_DIAL: the user taps Call) and WhatsApp
   ("send a WhatsApp to X saying …": api.whatsapp.com/send link with com.whatsapp: the user taps Send). `Contacts.find`
   looks the name up with READ_CONTACTS (asked in the Wake word card after a disclosure; numbers said aloud need no
-  permission); `Contacts.international` adds the SIM country code (PhoneNumberUtils.formatNumberToE164). While undecided, the balloon previews a rule match ("⏰ Alarm
+  permission); `Contacts.international` adds the SIM country code (PhoneNumberUtils.formatNumberToE164).
+  Step 3: calendar ("add a meeting with X tomorrow at 3": ACTION_INSERT into the calendar app, the user taps Save; no
+  calendar permission). `calendarRule` covers today/tomorrow/<weekday> + "at <time>" (no am/pm: 1-7 = afternoon);
+  anything else goes to the AI ("start":"YYYY-MM-DDTHH:MM"). While undecided, the balloon previews a rule match ("⏰ Alarm
   6:30 AM · say “go ahead”"). Rollback: git tag `v50-before-voice-commands`, APK in `dist/backup/`.
   History: a sherpa-onnx keyword spotter (25 Nov, 18 MB native lib) never detected the wake word on the user's phone
   and was dropped; don't bring it back.

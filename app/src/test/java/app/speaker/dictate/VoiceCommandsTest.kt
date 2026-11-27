@@ -106,6 +106,39 @@ class VoiceCommandsTest {
         assertNull(Contacts.spokenNumber("123"))
     }
 
+    private fun at(daysAhead: Int, hour: Int, minute: Int = 0): Long = java.util.Calendar.getInstance().apply {
+        add(java.util.Calendar.DAY_OF_YEAR, daysAhead)
+        set(java.util.Calendar.HOUR_OF_DAY, hour); set(java.util.Calendar.MINUTE, minute)
+        set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
+    @Test fun calendar() {
+        assertEquals(VoiceAction.CalendarEvent("Meeting with Rahul", at(1, 15)),
+            VoiceCommands.rules("add a meeting with Rahul tomorrow at 3"))
+        assertEquals(VoiceAction.CalendarEvent("Dentist appointment", at(0, 10, 30)),
+            VoiceCommands.rules("schedule a dentist appointment today at 10:30 am"))
+        assertEquals(VoiceAction.CalendarEvent("Lunch with Priya and Sam", at(1, 13)),
+            VoiceCommands.rules("book lunch with priya and sam tomorrow at 1 pm"))
+        // "on <weekday>": the next one (a week ahead if it's today)
+        val friday = VoiceCommands.rules("add a meeting on friday at 4 pm") as VoiceAction.CalendarEvent
+        val c = java.util.Calendar.getInstance().apply { timeInMillis = friday.start }
+        assertEquals(java.util.Calendar.FRIDAY, c.get(java.util.Calendar.DAY_OF_WEEK))
+        assertEquals(16, c.get(java.util.Calendar.HOUR_OF_DAY))
+        assertTrue(friday.start > System.currentTimeMillis())
+        // No time, or not an event: left to the AI / other rules
+        assertNull(VoiceCommands.rules("add a meeting tomorrow"))
+        assertEquals("today", VoiceCommands.whenText(at(0, 9)).substringBefore(' '))
+        assertEquals("tomorrow", VoiceCommands.whenText(at(1, 9)).substringBefore(' '))
+    }
+
+    @Test fun aiCalendar() {
+        val e = VoiceCommands.parseAi("""{"action":"calendar","title":"Team sync","start":"2030-01-15T09:30","minutes":30}""")
+            as VoiceAction.CalendarEvent
+        assertEquals("Team sync", e.title)
+        assertEquals(30, e.minutes)
+        assertTrue(VoiceCommands.parseAi("""{"action":"calendar","title":"X","start":"next week"}""") is VoiceAction.Unknown)
+    }
+
     @Test fun freeFormIsLeftToTheAi() {
         assertNull(VoiceCommands.rules("remind me to buy milk when I get home"))
         assertNull(VoiceCommands.rules("what's the weather like"))

@@ -38,6 +38,8 @@ sealed class VoiceAction {
     data class Call(val contact: String) : VoiceAction()
     /** Opens the WhatsApp chat with the message typed in; the user taps Send. */
     data class WhatsApp(val contact: String, val message: String) : VoiceAction()
+    /** Opens the calendar app with the event filled in; the user taps Save. [start] = epoch millis. */
+    data class CalendarEvent(val title: String, val start: Long, val minutes: Int = 60, val allDay: Boolean = false) : VoiceAction()
     data class Unknown(val why: String) : VoiceAction()
 }
 
@@ -176,6 +178,9 @@ object VoiceCommands {
             })
         }
 
+        // Calendar: "add a meeting with Rahul tomorrow at 3", "schedule a dentist appointment on Friday at 10:30 am"
+        calendarRule(t)?.let { return it }
+
         // WhatsApp: "send a WhatsApp to Mom saying I'm on my way", "tell Rahul on WhatsApp that I'm late",
         // "WhatsApp Mom I'll be late", "message Priya on WhatsApp saying hi"
         val wa = "(?:whats\\s?app|whatsapp)"
@@ -205,6 +210,49 @@ object VoiceCommands {
             return VoiceAction.OpenApp(it.groupValues[1])
         }
         return null
+    }
+
+    private val WEEKDAYS = listOf("sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday")
+
+    /**
+     * "add/create/schedule/put/book [a] <what> [with <who>] [today|tomorrow|on <weekday>] at <time>" (any order of day
+     * and time). Needs a time; without one, or with anything fancier, the AI works it out.
+     */
+    private fun calendarRule(t: String): VoiceAction? {
+        val head = Regex("^(?:add|create|schedule|put|book|set up|make)\\s+(?:a\\s+|an\\s+|my\\s+)?" +
+            "(.+?)\\s+(?=(?:with|today|tomorrow|on|this|next|at)\\b)").find(t) ?: return null
+        val what = head.groupValues[1].trim()
+        if (!Regex("\\b(?:meeting|event|appointment|call|lunch|dinner|breakfast|interview|class|session|party|visit|reminder)$").containsMatchIn(what)) return null
+        val rest = t.substring(head.range.last + 1)
+        val time = Regex("\\bat\\s+(\\d{1,2})(?:[:. ](\\d{2}))?\\s*(a\\.?\\s?m\\.?|p\\.?\\s?m\\.?)?").find(rest) ?: return null
+        var hour = time.groupValues[1].toInt()
+        val minute = time.groupValues[2].ifEmpty { "0" }.toInt()
+        val ampm = time.groupValues[3].replace(Regex("[^ap]"), "")
+        if (hour > 23 || minute > 59) return null
+        hour = when {
+            ampm == "p" && hour < 12 -> hour + 12
+            ampm == "a" && hour == 12 -> 0
+            ampm.isEmpty() && hour in 1..7 -> hour + 12 // "at 3" for a meeting is the afternoon
+            else -> hour
+        }
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, hour); set(Calendar.MINUTE, minute); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }
+        val day = Regex("\\b(today|tomorrow|(?:on\\s+|this\\s+|next\\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday))\\b").find(rest)
+        when {
+            day == null || day.groupValues[1] == "today" -> Unit
+            day.groupValues[1] == "tomorrow" -> cal.add(Calendar.DAY_OF_YEAR, 1)
+            else -> {
+                val want = WEEKDAYS.indexOf(day.groupValues[2]) + 1 // Calendar.SUNDAY = 1
+                var ahead = (want - cal.get(Calendar.DAY_OF_WEEK) + 7) % 7
+                if (ahead == 0) ahead = 7 // "on Monday" said on a Monday = next week
+                if (day.groupValues[1].startsWith("next") && ahead < 7) ahead += 7
+                cal.add(Calendar.DAY_OF_YEAR, ahead)
+            }
+        }
+        val with = Regex("\\bwith\\s+(.+?)(?=\\s+(?:today|tomorrow|on|this|next|at)\\b|$)").find(rest)?.groupValues?.get(1)
+        val title = (what.replaceFirstChar { it.uppercase() } + (with?.let { " with " + it.split(" ").joinToString(" ") { w -> if (w == "and") w else w.replaceFirstChar { c -> c.uppercase() } } } ?: ""))
+        return VoiceAction.CalendarEvent(title, cal.timeInMillis)
     }
 
     /**
@@ -252,6 +300,18 @@ object VoiceCommands {
             "settings" -> str("panel").let {
                 if (it in setOf("wifi", "bluetooth", "internet", "volume")) VoiceAction.SettingsPanel(it) else VoiceAction.Unknown("I can't open that setting")
             }
+            "calendar" -> {
+                val start = runCatching {
+                    java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US).parse(str("start"))?.time
+                }.getOrNull()
+                val allDay = j.optBoolean("all_day", false)
+                val minutes = j.optInt("minutes", 60).coerceIn(5, 24 * 60)
+                when {
+                    str("title").isEmpty() -> VoiceAction.Unknown("What should the event be called?")
+                    start == null -> VoiceAction.Unknown("I didn't get when the event is")
+                    else -> VoiceAction.CalendarEvent(str("title"), start, minutes, allDay)
+                }
+            }
             "call" -> str("contact").let { if (it.isEmpty()) VoiceAction.Unknown("Who should I call?") else VoiceAction.Call(it) }
             "whatsapp" -> {
                 val who = str("contact"); val msg = str("message")
@@ -278,6 +338,8 @@ object VoiceCommands {
         {"action":"media","command":"play|pause|next|previous"}
         {"action":"flashlight","on":true|false}
         {"action":"settings","panel":"wifi|bluetooth|internet|volume"}   (apps can't switch these; this opens the panel)
+        {"action":"calendar","title":"<short event title>","start":"YYYY-MM-DDTHH:MM","minutes":60,"all_day":false}
+            (resolve "tomorrow", "next Friday", "in 2 hours" from the current date and time given below)
         {"action":"call","contact":"<contact name as said, or a phone number>"}
         {"action":"whatsapp","contact":"<contact name as said, or a phone number>","message":"<the message, written as the user would send it>"}
         {"action":"unknown","reason":"<short reason, e.g. I can't send emails yet>"}
@@ -361,6 +423,15 @@ object VoiceCommands {
                 start(ctx, intent)
                 Outcome(true, "Opening ${action.panel} settings")
             }
+            is VoiceAction.CalendarEvent -> {
+                val end = action.start + action.minutes * 60_000L
+                start(ctx, Intent(Intent.ACTION_INSERT, android.provider.CalendarContract.Events.CONTENT_URI)
+                    .putExtra(android.provider.CalendarContract.Events.TITLE, action.title)
+                    .putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, action.start)
+                    .putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, end)
+                    .putExtra(android.provider.CalendarContract.EXTRA_EVENT_ALL_DAY, action.allDay))
+                Outcome(true, "📅 ${action.title}, ${whenText(action.start, action.allDay)}: tap Save")
+            }
             is VoiceAction.Call -> {
                 val c = Contacts.find(ctx, action.contact) ?: return Contacts.notFound(ctx, action.contact)
                 start(ctx, Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(c.number))))
@@ -390,6 +461,7 @@ object VoiceCommands {
         is VoiceAction.Media -> "🎵 ${action.command}"
         is VoiceAction.Flashlight -> "🔦 ${if (action.on) "on" else "off"}"
         is VoiceAction.SettingsPanel -> action.panel
+        is VoiceAction.CalendarEvent -> "📅 ${action.title.take(18)}, ${whenText(action.start, action.allDay)}"
         is VoiceAction.Call -> "📞 Call ${action.contact}"
         is VoiceAction.WhatsApp -> "💬 ${action.contact}: “${action.message.take(20)}”"
         is VoiceAction.Unknown -> null
@@ -401,6 +473,20 @@ object VoiceCommands {
 
     private fun tryStart(ctx: Context, intent: Intent): Boolean =
         try { start(ctx, intent); true } catch (_: ActivityNotFoundException) { false }
+
+    /** "today 3:00 PM", "tomorrow 10:30 AM", "Fri 28 Nov 3:00 PM". */
+    fun whenText(millis: Long, allDay: Boolean = false): String {
+        val c = Calendar.getInstance().apply { timeInMillis = millis }
+        fun dayNumber(cal: Calendar) = cal.get(Calendar.YEAR) * 400 + cal.get(Calendar.DAY_OF_YEAR)
+        val today = Calendar.getInstance()
+        val tomorrow = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 1) }
+        val day = when (dayNumber(c)) {
+            dayNumber(today) -> "today"
+            dayNumber(tomorrow) -> "tomorrow"
+            else -> String.format(Locale.US, "%1\$ta %1\$td %1\$tb", c)
+        }
+        return if (allDay) day else "$day ${clock(c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE))}"
+    }
 
     private fun clock(h: Int, m: Int): String {
         val h12 = if (h % 12 == 0) 12 else h % 12
