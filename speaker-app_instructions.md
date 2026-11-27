@@ -143,7 +143,10 @@ The public website is a separate repo: `D:\Projects\speaker-website` (GitHub Pag
   (`BubbleService.runVoiceCommand`, `NoteEnd.COMMAND`: nothing saved). `VoiceCommands.understand` = `rules()` offline
   first, else the user's LLM (`Transcriber.command`, JSON per `AI_INSTRUCTIONS`, parsed by `parseAi`). `run()` uses
   standard intents only (AlarmClock, launcher, web search, Maps, media keys, torch, settings panels); activities start
-  from the service thanks to the overlay permission. While undecided, the balloon previews a rule match ("⏰ Alarm
+  from the service thanks to the overlay permission. Step 2: "call X" (ACTION_DIAL: the user taps Call) and WhatsApp
+  ("send a WhatsApp to X saying …": api.whatsapp.com/send link with com.whatsapp: the user taps Send). `Contacts.find`
+  looks the name up with READ_CONTACTS (asked in the Wake word card after a disclosure; numbers said aloud need no
+  permission); `Contacts.international` adds the SIM country code (PhoneNumberUtils.formatNumberToE164). While undecided, the balloon previews a rule match ("⏰ Alarm
   6:30 AM · say “go ahead”"). Rollback: git tag `v50-before-voice-commands`, APK in `dist/backup/`.
   History: a sherpa-onnx keyword spotter (25 Nov, 18 MB native lib) never detected the wake word on the user's phone
   and was dropped; don't bring it back.

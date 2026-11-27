@@ -383,6 +383,13 @@
                     style="@style/SwitchRow"
                     android:text="Voice commands: end with “go ahead” (alarms, timers, apps, music…)" />
 
+                <Button
+                    android:id="@+id/btnWakeContacts"
+                    style="@style/ButtonTonal"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="8dp"
+                    android:text="Allow contacts (for “call…” and WhatsApp commands)" />
+
                 <TextView
                     style="@style/Label"
                     android:text="WAKE WORD" />

@@ -14,6 +14,9 @@
 
     <!-- Voice commands: "set an alarm / a timer" through the phone's clock app (no access to existing alarms). -->
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <!-- Voice commands "call Mom" / "WhatsApp Rahul …": finds the number by name, on the phone only. Asked for in the
+         Wake word card after an explanation; never read otherwise. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
 
     <!-- Lets the built-in Android recognizer be found on Android 11+. Launcher apps: "open YouTube" finds the app by
          its name (only apps with a home-screen icon, not every installed package). -->

@@ -76,6 +76,36 @@ class VoiceCommandsTest {
         assertEquals(VoiceAction.SettingsPanel("volume"), VoiceCommands.rules("open volume"))
     }
 
+    @Test fun callsAndWhatsApp() {
+        assertEquals(VoiceAction.Call("mom"), VoiceCommands.rules("call Mom"))
+        assertEquals(VoiceAction.Call("rahul sharma"), VoiceCommands.rules("phone Rahul Sharma now"))
+        assertEquals(VoiceAction.Call("98765 43210"), VoiceCommands.rules("dial 98765 43210"))
+        assertEquals(VoiceAction.WhatsApp("mom", "I'm on my way"),
+            VoiceCommands.rules("send a WhatsApp to Mom saying I'm on my way"))
+        assertEquals(VoiceAction.WhatsApp("rahul", "I'm running late"),
+            VoiceCommands.rules("tell Rahul on WhatsApp that I'm running late"))
+        assertEquals(VoiceAction.WhatsApp("priya", "Happy birthday"),
+            VoiceCommands.rules("message Priya on WhatsApp saying happy birthday"))
+        assertEquals(VoiceAction.WhatsApp("mom", "Call me when you're free"),
+            VoiceCommands.rules("WhatsApp Mom saying call me when you're free"))
+        // No "saying" / "that": where the name ends is unclear, so the AI decides.
+        assertNull(VoiceCommands.rules("WhatsApp Mom I'll be late"))
+    }
+
+    @Test fun aiCallsAndWhatsApp() {
+        assertEquals(VoiceAction.Call("Mom"), VoiceCommands.parseAi("""{"action":"call","contact":"Mom"}"""))
+        assertEquals(VoiceAction.WhatsApp("Mom", "I'll be late"),
+            VoiceCommands.parseAi("""{"action":"whatsapp","contact":"Mom","message":"I'll be late"}"""))
+        assertTrue(VoiceCommands.parseAi("""{"action":"whatsapp","contact":"Mom"}""") is VoiceAction.Unknown)
+    }
+
+    @Test fun numbersSaidAloud() {
+        assertEquals("9876543210", Contacts.spokenNumber("98765 43210"))
+        assertEquals("+919876543210", Contacts.spokenNumber("+91 98765-43210"))
+        assertNull(Contacts.spokenNumber("Mom"))
+        assertNull(Contacts.spokenNumber("123"))
+    }
+
     @Test fun freeFormIsLeftToTheAi() {
         assertNull(VoiceCommands.rules("remind me to buy milk when I get home"))
         assertNull(VoiceCommands.rules("what's the weather like"))

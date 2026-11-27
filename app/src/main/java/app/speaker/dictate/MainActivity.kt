@@ -317,6 +317,7 @@ class MainActivity : Activity(), DictationEngine.Listener {
                 if (on == prefs.commandsEnabled) return@setOnCheckedChangeListener
                 prefs.commandsEnabled = on
                 ui("Voice commands ${if (on) "ON" else "OFF"}")
+                refreshWakeState()
                 toast(if (on) "Say “${prefs.wakeName}, set a timer for 5 minutes, go ahead”" else "The wake word only takes notes now")
             }
         }
@@ -389,6 +390,19 @@ class MainActivity : Activity(), DictationEngine.Listener {
                 .show()
         }
 
+        findViewById<Button>(R.id.btnWakeContacts).setOnClickListener {
+            ui("Tap: Allow contacts for voice commands")
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Allow VoxType to look up contacts?")
+                .setMessage("So you can say “call Mom” or “WhatsApp Rahul saying I'm late, go ahead”.\n\n" +
+                    "• VoxType looks up the name you said in your contacts, on this phone, only when such a command runs.\n" +
+                    "• Your contacts are never stored, copied or sent anywhere.\n" +
+                    "• Calls and messages are never sent by themselves: the dialer or WhatsApp opens and you tap Call or Send.")
+                .setPositiveButton("Continue") { _, _ -> requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 2) }
+                .setNegativeButton("Not now", null)
+                .show()
+        }
+
         findViewById<Button>(R.id.btnWakeVoice).setOnClickListener {
             ui("Tap: Set wake word by voice")
             if (!hasMic()) { toast("Allow the microphone first"); requestPerms(); return@setOnClickListener }
@@ -430,6 +444,8 @@ class MainActivity : Activity(), DictationEngine.Listener {
     }
 
     private fun refreshWakeState() {
+        findViewById<View>(R.id.btnWakeContacts).visibility =
+            if (prefs.commandsEnabled && !Contacts.allowed(this)) View.VISIBLE else View.GONE
         val label = findViewById<TextView>(R.id.txtWakeState)
         val (text, color) = when {
             !prefs.wakeEnabled -> "Off" to R.color.text_secondary
@@ -1073,6 +1089,7 @@ class MainActivity : Activity(), DictationEngine.Listener {
             "${permissions[it].substringAfterLast('.')}=${if (grantResults.getOrNull(it) == PackageManager.PERMISSION_GRANTED) "granted" else "denied"}"
         })
         refreshStatus()
+        refreshWakeState()
     }
 
     private data class SetupItem(val done: Boolean, val title: String, val subtitle: String, val action: String, val fix: () -> Unit)
@@ -1206,6 +1223,8 @@ class MainActivity : Activity(), DictationEngine.Listener {
                     "wake word with your phone's own offline speech recognition. That audio is never stored or sent.\n" +
                     "• Voice commands (optional): understood on this phone. Only when the phone can't, the command's " +
                     "words go to the AI provider you chose, to work out the action. Actions run through your phone's own apps.\n" +
+                    "• Contacts (optional, for “call…” and WhatsApp commands): the name you said is looked up on this phone " +
+                    "when the command runs; contacts are never stored or sent. You tap Call or Send yourself.\n" +
                     "• Notes: kept on this phone only (never backed up) until you delete them. If AI cleanup is on, " +
                     "the note's text is sent to the AI provider you chose to fix grammar and rephrase it.\n" +
                     "• API keys and settings stay on this phone (not backed up) and go only to that provider.\n" +

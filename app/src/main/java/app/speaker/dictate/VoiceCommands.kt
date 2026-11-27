@@ -34,6 +34,10 @@ sealed class VoiceAction {
     data class Media(val command: String) : VoiceAction() // play, pause, next, previous
     data class Flashlight(val on: Boolean) : VoiceAction()
     data class SettingsPanel(val panel: String) : VoiceAction() // wifi, bluetooth, internet, volume
+    /** Opens the dialer with the number; the user taps Call. */
+    data class Call(val contact: String) : VoiceAction()
+    /** Opens the WhatsApp chat with the message typed in; the user taps Send. */
+    data class WhatsApp(val contact: String, val message: String) : VoiceAction()
     data class Unknown(val why: String) : VoiceAction()
 }
 
@@ -172,6 +176,20 @@ object VoiceCommands {
             })
         }
 
+        // WhatsApp: "send a WhatsApp to Mom saying I'm on my way", "tell Rahul on WhatsApp that I'm late",
+        // "WhatsApp Mom I'll be late", "message Priya on WhatsApp saying hi"
+        val wa = "(?:whats\\s?app|whatsapp)"
+        Regex("^(?:send\\s+)?(?:an?\\s+)?$wa(?:\\s+message)?\\s+to\\s+(.+?)\\s*(?:,|:|\\bsaying\\b|\\bthat says\\b|\\bthat\\b)\\s*(.+)$").find(t)
+            ?.let { return VoiceAction.WhatsApp(it.groupValues[1].trim(), messageOf(raw, it.groupValues[2])) }
+        Regex("^(?:tell|message|text|send|ask)\\s+(.+?)\\s+(?:on|via|through|in)\\s+$wa\\s*(?:,|:|\\bsaying\\b|\\bthat\\b)?\\s*(.+)$").find(t)
+            ?.let { return VoiceAction.WhatsApp(it.groupValues[1].trim(), messageOf(raw, it.groupValues[2])) }
+        Regex("^$wa\\s+(.+?)\\s*(?:,|:|\\bsaying\\b|\\bthat\\b)\\s*(.+)$").find(t)
+            ?.let { return VoiceAction.WhatsApp(it.groupValues[1].trim(), messageOf(raw, it.groupValues[2])) }
+
+        // Call: "call Mom", "phone Rahul", "dial 98765 43210"
+        Regex("^(?:call|phone|ring|dial)\\s+(.+?)(?:\\s+(?:now|please|on (?:his|her|their|the) (?:mobile|phone|cell)))?$").find(t)
+            ?.let { return VoiceAction.Call(it.groupValues[1].trim()) }
+
         // Navigation: "navigate to the office", "take me to MG Road", "directions to the airport"
         Regex("^(?:navigate|drive|take me|get me|directions|show me the way)\\s+(?:to\\s+)?(?:the\\s+)?(.+)$").find(t)?.let {
             return VoiceAction.Navigate(it.groupValues[1])
@@ -187,6 +205,17 @@ object VoiceCommands {
             return VoiceAction.OpenApp(it.groupValues[1])
         }
         return null
+    }
+
+    /**
+     * The message as the user said it (original capitals), found in [raw] from where the lowercase [lowerMessage]
+     * starts. Falls back to the lowercase text with a capital first letter.
+     */
+    private fun messageOf(raw: String, lowerMessage: String): String {
+        val m = lowerMessage.trim()
+        val i = raw.lowercase(Locale.US).lastIndexOf(m)
+        val text = if (i >= 0) raw.substring(i, i + m.length) else m
+        return text.trim().replaceFirstChar { it.uppercase() }
     }
 
     /** 1-11 o'clock without am/pm: whichever comes first from now (6:30 at 23:00 = 06:30, at 15:00 = 18:30). */
@@ -223,6 +252,15 @@ object VoiceCommands {
             "settings" -> str("panel").let {
                 if (it in setOf("wifi", "bluetooth", "internet", "volume")) VoiceAction.SettingsPanel(it) else VoiceAction.Unknown("I can't open that setting")
             }
+            "call" -> str("contact").let { if (it.isEmpty()) VoiceAction.Unknown("Who should I call?") else VoiceAction.Call(it) }
+            "whatsapp" -> {
+                val who = str("contact"); val msg = str("message")
+                when {
+                    who.isEmpty() -> VoiceAction.Unknown("Who should get the WhatsApp message?")
+                    msg.isEmpty() -> VoiceAction.Unknown("What should the WhatsApp message say?")
+                    else -> VoiceAction.WhatsApp(who, msg)
+                }
+            }
             else -> VoiceAction.Unknown(str("reason").ifEmpty { "I can't do that yet" })
         }
     }
@@ -240,6 +278,8 @@ object VoiceCommands {
         {"action":"media","command":"play|pause|next|previous"}
         {"action":"flashlight","on":true|false}
         {"action":"settings","panel":"wifi|bluetooth|internet|volume"}   (apps can't switch these; this opens the panel)
+        {"action":"call","contact":"<contact name as said, or a phone number>"}
+        {"action":"whatsapp","contact":"<contact name as said, or a phone number>","message":"<the message, written as the user would send it>"}
         {"action":"unknown","reason":"<short reason, e.g. I can't send emails yet>"}
         Never invent an action that isn't listed. If it isn't clearly one of these, use "unknown".
     """.trimIndent()
@@ -247,8 +287,13 @@ object VoiceCommands {
     // ---------------- doing ----------------
 
     /** Carries out [action] (main thread). */
-    fun run(ctx: Context, action: VoiceAction): Outcome = try {
-        when (action) {
+    fun run(ctx: Context, action: VoiceAction): Outcome = runCatching { runAction(ctx, action) }.getOrElse { e ->
+        Log.w(TAG, "Command failed: $action", e)
+        Outcome(false, "That didn't work (${e.javaClass.simpleName})")
+    }
+
+    private fun runAction(ctx: Context, action: VoiceAction): Outcome {
+        return when (action) {
             is VoiceAction.Alarm -> {
                 start(ctx, Intent(AlarmClock.ACTION_SET_ALARM)
                     .putExtra(AlarmClock.EXTRA_HOUR, action.hour)
@@ -316,11 +361,23 @@ object VoiceCommands {
                 start(ctx, intent)
                 Outcome(true, "Opening ${action.panel} settings")
             }
+            is VoiceAction.Call -> {
+                val c = Contacts.find(ctx, action.contact) ?: return Contacts.notFound(ctx, action.contact)
+                start(ctx, Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(c.number))))
+                Outcome(true, "📞 ${c.name}: tap Call")
+            }
+            is VoiceAction.WhatsApp -> {
+                val c = Contacts.find(ctx, action.contact) ?: return Contacts.notFound(ctx, action.contact)
+                val phone = Contacts.international(ctx, c.number)
+                    ?: return Outcome(false, "${c.name}'s number has no country code, and I couldn't work it out")
+                val uri = Uri.parse("https://api.whatsapp.com/send?phone=$phone&text=" + Uri.encode(action.message))
+                val opened = tryStart(ctx, Intent(Intent.ACTION_VIEW, uri).setPackage("com.whatsapp")) ||
+                    tryStart(ctx, Intent(Intent.ACTION_VIEW, uri).setPackage("com.whatsapp.w4b"))
+                if (!opened) return Outcome(false, "WhatsApp isn't installed")
+                Outcome(true, "💬 ${c.name}: tap Send")
+            }
             is VoiceAction.Unknown -> Outcome(false, action.why)
         }
-    } catch (e: Exception) {
-        Log.w(TAG, "Command failed: $action", e)
-        Outcome(false, "That didn't work (${e.javaClass.simpleName})")
     }
 
     /** A short preview for the balloon while waiting for "go ahead" (rules only, no AI). */
@@ -333,6 +390,8 @@ object VoiceCommands {
         is VoiceAction.Media -> "🎵 ${action.command}"
         is VoiceAction.Flashlight -> "🔦 ${if (action.on) "on" else "off"}"
         is VoiceAction.SettingsPanel -> action.panel
+        is VoiceAction.Call -> "📞 Call ${action.contact}"
+        is VoiceAction.WhatsApp -> "💬 ${action.contact}: “${action.message.take(20)}”"
         is VoiceAction.Unknown -> null
     }
 
@@ -369,5 +428,74 @@ object AppFinder {
             ?: apps.firstOrNull { norm(it.second).startsWith(want) }
             ?: apps.filter { norm(it.second).contains(want) }.minByOrNull { it.second.length }
             ?: apps.firstOrNull { want.length >= 5 && norm(it.second).length >= 4 && want.contains(norm(it.second)) }
+    }
+}
+
+/**
+ * Finds the person a command names ("Mom", "Rahul", or a number said aloud) in the phone's contacts. Read on the phone
+ * only, at the moment a call or WhatsApp command runs; nothing is stored or sent. Needs READ_CONTACTS.
+ */
+object Contacts {
+    data class Person(val name: String, val number: String)
+
+    fun allowed(ctx: Context) =
+        ctx.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    /** A number said aloud ("98765 43210", "+91 98765 43210"): just its digits (and a leading +). */
+    fun spokenNumber(said: String): String? {
+        val compact = said.replace(Regex("[\\s()-]"), "")
+        return compact.takeIf { Regex("^\\+?\\d{6,15}$").matches(it) }
+    }
+
+    fun find(ctx: Context, said: String): Person? {
+        spokenNumber(said)?.let { return Person(said, it) }
+        if (!allowed(ctx)) return null
+        val name = said.trim().removePrefix("my ").trim()
+        val uri = android.net.Uri.withAppendedPath(
+            android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_FILTER_URI, android.net.Uri.encode(name))
+        val cols = arrayOf(
+            android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER,
+            android.provider.ContactsContract.CommonDataKinds.Phone.TYPE,
+            android.provider.ContactsContract.CommonDataKinds.Phone.IS_SUPER_PRIMARY,
+        )
+        data class Row(val name: String, val number: String, val mobile: Boolean, val primary: Boolean)
+        val rows = mutableListOf<Row>()
+        ctx.contentResolver.query(uri, cols, null, null, null)?.use { c ->
+            while (c.moveToNext()) {
+                val n = c.getString(0).orEmpty(); val num = c.getString(1).orEmpty()
+                if (n.isNotBlank() && num.isNotBlank()) rows += Row(n, num,
+                    c.getInt(2) == android.provider.ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE, c.getInt(3) == 1)
+            }
+        }
+        if (rows.isEmpty()) return null
+        val want = name.lowercase(Locale.ROOT)
+        // The best person: exact name, then a name starting with what was said, then any match.
+        val person = rows.map { it.name }.distinct().let { names ->
+            names.firstOrNull { it.lowercase(Locale.ROOT) == want }
+                ?: names.firstOrNull { it.lowercase(Locale.ROOT).startsWith(want) }
+                ?: names.first()
+        }
+        // Their best number: the default one, else a mobile, else the first.
+        val theirs = rows.filter { it.name == person }
+        val best = theirs.firstOrNull { it.primary } ?: theirs.firstOrNull { it.mobile } ?: theirs.first()
+        return Person(person, best.number)
+    }
+
+    /** Why [find] found nobody, as an outcome the user can act on. */
+    fun notFound(ctx: Context, said: String): VoiceCommands.Outcome =
+        if (!allowed(ctx)) VoiceCommands.Outcome(false, "Allow contacts in VoxType (Wake word card) to call or message people by name")
+        else VoiceCommands.Outcome(false, "I couldn't find “$said” in your contacts")
+
+    /** [number] in international form without "+" (what WhatsApp links need), using the SIM's country if it has none. */
+    fun international(ctx: Context, number: String): String? {
+        val digits = number.filter { it.isDigit() || it == '+' }
+        if (digits.startsWith("+")) return digits.drop(1)
+        if (digits.startsWith("00")) return digits.drop(2)
+        val iso = runCatching {
+            ctx.getSystemService(android.telephony.TelephonyManager::class.java)?.let { it.simCountryIso.ifBlank { it.networkCountryIso } }
+        }.getOrNull().orEmpty().ifBlank { Locale.getDefault().country }.uppercase(Locale.ROOT)
+        val e164 = runCatching { android.telephony.PhoneNumberUtils.formatNumberToE164(digits, iso) }.getOrNull()
+        return e164?.removePrefix("+")
     }
 }
