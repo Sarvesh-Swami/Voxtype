@@ -230,6 +230,16 @@ class VoiceCommandsTest {
         assertTrue(AutoReply.FALLBACK_ROASTS.all { it.length in 10..200 })
     }
 
+    @Test fun fiveRoastsAndTheLastOneSaysSo() {
+        assertEquals(5, AutoReply.MAX_ROASTS)
+        assertEquals("You again?", AutoReply.roastText("You again? ", 1))
+        assertEquals("You again?", AutoReply.roastText("You again?", 4))
+        val last = AutoReply.roastText("Legend says you're still typing.", 5)
+        assertTrue(last.startsWith("Legend says you're still typing."))
+        assertTrue(last.endsWith(AutoReply.FINAL_LINE))
+        assertTrue(AutoReply.FINAL_LINE.contains("AI credits"))
+    }
+
     @Test fun freeFormIsLeftToTheAi() {
         assertNull(VoiceCommands.rules("remind me to buy milk when I get home"))
         assertNull(VoiceCommands.rules("what's the weather like"))

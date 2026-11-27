@@ -163,8 +163,12 @@ The public website is a separate repo: `D:\Projects\speaker-website` (GitHub Pag
   "I'm back" / "stop auto reply" (AutoReplyOff) with a summary notification of who got it (names only). Max 12 h.
   Roast mode (`Prefs.roastMode`, off by default, voice: "roast mode on/off"; `Prefs.roastList` via "add/remove X
   to/from the roast list", "clear/show the roast list"): while auto-reply is on, a person ON THE ROAST LIST who sends a
-  NEW message after the polite reply gets an AI comeback (`Transcriber.roast`, only their latest message is sent;
-  `AutoReply.FALLBACK_ROASTS` if the AI fails), at most one per `ROAST_GAP_MS` (2 min). "New" = the latest MessagingStyle
+  NEW message after the polite reply gets an AI comeback INSTANTLY (`Transcriber.roast`, only their latest message is
+  sent; `AutoReply.FALLBACK_ROASTS` if the AI fails), escalating 1..`MAX_ROASTS` (5): the AI gets the roast number and
+  the roasts already sent; the 5th ends with `FINAL_LINE` ("not burning any more AI credits on you"), then nothing
+  more for that person. No cooldown: while one roast is being written (`inFlight`), their newest message waits and is
+  answered right after, so the order holds. Pending text / sent roasts live in memory only; `start()` / `stop()`
+  ("I'm back", Stop, time up) wipe the counts and memory. Never replies to the "You" chat. "New" = the latest MessagingStyle
   message with a sender (no sender = the phone's owner, e.g. our own reply) newer than `autoReplyState.seen`. Name
   match: `AutoReply.onRoastList` (whole name or one of its words). The prompt bans slurs, threats, sexual content and
   jokes about protected traits/looks/family/death.

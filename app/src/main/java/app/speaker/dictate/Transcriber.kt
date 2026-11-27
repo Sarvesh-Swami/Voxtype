@@ -115,10 +115,19 @@ class Transcriber(private val prefs: Prefs) {
      * Roast mode: a short, savage-but-playful comeback to [theirMessage] from a friend who keeps messaging while the
      * user is busy [reason]. Only that message is sent; nothing about the user's other chats.
      */
-    fun roast(theirMessage: String, reason: String): String {
+    fun roast(theirMessage: String, reason: String, level: Int = 1, maxLevel: Int = 5, earlier: List<String> = emptyList()): String {
+        val intensity = when {
+            level >= maxLevel -> "the FINAL and most brutal roast: devastating, merciless, the one they'll remember"
+            level >= maxLevel - 1 -> "ruthless: no mercy at all, they clearly didn't learn"
+            level >= 3 -> "brutal: much harsher, mock that they still won't stop"
+            level == 2 -> "harsher than before: mock their persistence"
+            else -> "savage and witty"
+        }
         val system = "You write ONE comeback text message, sent on the user's behalf to a friend who keeps messaging " +
             "them while they are busy${if (reason.isNotBlank()) " ($reason)" else ""} and already got an automated " +
-            "\"I'm busy\" reply. Roast the friend: savage, witty, cutting, funny, like close friends roasting each other. " +
+            "\"I'm busy\" reply. Roast the friend like close friends roasting each other.\n" +
+            "This is roast $level of $maxLevel; each one is harsher than the last. This one: $intensity.\n" +
+            (if (earlier.isNotEmpty()) "Already sent (don't repeat these jokes): " + earlier.joinToString(" | ") { "\"${it.take(120)}\"" } + "\n" else "") +
             "Reply to what they actually wrote when you can. Match their language and style (English, Hindi or Hinglish).\n" +
             "Rules: at most 2 short sentences (under 200 characters). No slurs, threats, sexual content, or jokes about " +
             "looks, body, religion, caste, race, gender, sexuality, disability, family or death. Don't mention being an AI.\n" +

@@ -53,6 +53,8 @@ object AutoReply {
         prefs.autoReplyOpenEnded = minutes == null
         prefs.autoReplied = emptyList()
         prefs.autoReplyState = "{}"
+        main.removeCallbacksAndMessages(null)
+        pendingText.clear(); pendingChat.clear(); inFlight.clear(); sentRoasts.clear()
         Log.i(TAG, "Auto-reply ON (${if (minutes == null) "until stopped" else "$minutes min"}), reason ${spoken(reason)}")
         showStatus(ctx)
         scheduleEnd(ctx, until)
@@ -68,6 +70,9 @@ object AutoReply {
         prefs.autoReplyUntil = 0L
         prefs.autoReplied = emptyList()
         prefs.autoReplyState = "{}"
+        // Forget this period completely: roast counts, waiting messages, roasts sent.
+        main.removeCallbacksAndMessages(null)
+        pendingText.clear(); pendingChat.clear(); inFlight.clear(); sentRoasts.clear()
         Log.i(TAG, "Auto-reply OFF ($why): replied to ${names.size} people")
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.cancel(STATUS_ID)
@@ -102,6 +107,8 @@ object AutoReply {
     fun onMessage(ctx: Context, chat: ReplyListener.Chat, isGroup: Boolean, extras: android.os.Bundle? = null, postTime: Long = 0L): Boolean {
         endIfExpired(ctx)
         if (!isOn(ctx) || chat.app !in WHATSAPP || isGroup) return false
+        // WhatsApp names the user's own messages / "Message yourself" chat "You": never reply to yourself.
+        if (chat.name.trim().equals("You", ignoreCase = true) || chat.name.trim().startsWith("You (")) return false
         val prefs = Prefs(ctx)
         val key = chat.name.trim().lowercase(Locale.ROOT)
         val done = prefs.autoReplied
@@ -122,37 +129,76 @@ object AutoReply {
         // They keep messaging. Only people on the roast list, only in roast mode, get a comeback.
         if (!prefs.roastMode || !onRoastList(prefs.roastList, chat.name)) return false
         val incoming = latestIncoming(extras, postTime) ?: return false
-        val st = state.optJSONObject(key) ?: org.json.JSONObject().put("seen", 0L).put("roasted", 0L)
+        val st = state.optJSONObject(key) ?: org.json.JSONObject().put("seen", 0L).put("roasted", 0L).put("count", 0)
         if (incoming.time <= st.optLong("seen")) return false // not a new message (e.g. our own reply showing up)
         st.put("seen", incoming.time)
-        val now = System.currentTimeMillis()
-        if (now - st.optLong("roasted") < ROAST_GAP_MS) {
-            state.put(key, st); prefs.autoReplyState = state.toString()
-            Log.i(TAG, "Roast skipped: less than ${ROAST_GAP_MS / 60_000} min since the last one")
+        state.put(key, st); prefs.autoReplyState = state.toString()
+        if (st.optInt("count") >= MAX_ROASTS) {
+            Log.i(TAG, "Not roasting: this person already got all $MAX_ROASTS roasts")
             return false
         }
-        st.put("roasted", now)
-        state.put(key, st); prefs.autoReplyState = state.toString()
-        val app = ctx.applicationContext
-        val reason = prefs.autoReplyReason
-        Thread({
-            val roast = try {
-                Transcriber(Prefs(app)).roast(incoming.text, reason).trim().trim('"', '“', '”').take(400).ifBlank { null }
-            } catch (e: Exception) {
-                Log.w(TAG, "AI roast failed (${e.javaClass.simpleName}); using a built-in one")
-                null
-            } ?: FALLBACK_ROASTS.random()
-            main.post {
-                val sent = ReplyListener.send(app, chat, roast)
-                Log.i(TAG, "Roast ${if (sent) "sent" else "NOT sent"} to a WhatsApp chat (${roast.length} chars)")
-            }
-        }, "roast").start()
+        // Instant: every new message gets its roast right away (the limit is MAX_ROASTS per person, no cooldown).
+        // Only while the previous roast to this person is still being written does their newest message wait; it's
+        // answered the moment that one is sent, so roasts always arrive in order (and the final one comes last).
+        pendingText[key] = incoming.text
+        pendingChat[key] = chat
+        if (key in inFlight) {
+            Log.i(TAG, "Roast queued: the previous one to this person is still being written")
+            return false
+        }
+        sendRoast(ctx.applicationContext, key)
         return true
     }
 
-    /** Wait at least this long between two roasts to the same person. */
-    private const val ROAST_GAP_MS = 2 * 60_000L
+    /** Sends the next roast to [key] (their latest waiting message), escalating 1..[MAX_ROASTS]. Main thread. */
+    private fun sendRoast(app: Context, key: String) {
+        val prefs = Prefs(app)
+        val text = pendingText.remove(key) ?: return
+        val chat = pendingChat.remove(key) ?: return
+        if (!isOn(app) || !prefs.roastMode) return
+        val state = org.json.JSONObject(prefs.autoReplyState)
+        val st = state.optJSONObject(key) ?: return
+        val level = st.optInt("count") + 1
+        if (level > MAX_ROASTS) return
+        st.put("count", level).put("roasted", System.currentTimeMillis())
+        state.put(key, st); prefs.autoReplyState = state.toString()
+        inFlight.add(key)
+        val reason = prefs.autoReplyReason
+        val earlier = sentRoasts[key].orEmpty().toList()
+        Thread({
+            val ai = try {
+                Transcriber(Prefs(app)).roast(text, reason, level, MAX_ROASTS, earlier).trim().trim('"', '“', '”').take(350).ifBlank { null }
+            } catch (e: Exception) {
+                Log.w(TAG, "AI roast failed (${e.javaClass.simpleName}); using a built-in one")
+                null
+            }
+            val roast = roastText(ai ?: FALLBACK_ROASTS.random(), level)
+            main.post {
+                inFlight.remove(key)
+                if (!isOn(app)) return@post
+                val sent = ReplyListener.send(app, chat, roast)
+                if (sent) sentRoasts.getOrPut(key) { mutableListOf() }.add(roast)
+                Log.i(TAG, "Roast $level/$MAX_ROASTS ${if (sent) "sent" else "NOT sent"} to a WhatsApp chat (${roast.length} chars)")
+                // They messaged again while this one was being written: answer that now.
+                if (pendingText.containsKey(key)) sendRoast(app, key)
+            }
+        }, "roast").start()
+    }
+
+    /** The roast as sent: the last one ([MAX_ROASTS]) always ends by telling them they're not worth more AI credits. */
+    fun roastText(roast: String, level: Int): String =
+        if (level >= MAX_ROASTS) "${roast.trim()} $FINAL_LINE" else roast.trim()
+
+    const val MAX_ROASTS = 5
+    const val FINAL_LINE = "And that's your last reply from me: I'm not burning any more AI credits on you."
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    // In memory only, cleared when auto-reply ends: their latest unanswered message, and the roasts already sent
+    // (so the AI doesn't repeat itself). Never written to storage.
+    private val pendingText = HashMap<String, String>()
+    private val pendingChat = HashMap<String, ReplyListener.Chat>()
+    /** People whose roast is being written right now (their next one waits for it, to keep the order). */
+    private val inFlight = HashSet<String>()
+    private val sentRoasts = HashMap<String, MutableList<String>>()
 
     /** Used when the AI isn't set up, fails, or refuses. */
     val FALLBACK_ROASTS = listOf(
