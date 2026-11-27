@@ -139,6 +139,24 @@ class VoiceCommandsTest {
         assertTrue(VoiceCommands.parseAi("""{"action":"calendar","title":"X","start":"next week"}""") is VoiceAction.Unknown)
     }
 
+    @Test fun replies() {
+        assertEquals(VoiceAction.Reply("rahul", "I'll call you later"), VoiceCommands.rules("reply to Rahul saying I'll call you later"))
+        assertEquals(VoiceAction.Reply("mom", "On my way"), VoiceCommands.rules("reply to Mom: on my way"))
+        assertEquals(VoiceAction.Reply("priya", "Sounds good"), VoiceCommands.rules("respond to Priya, sounds good"))
+        assertNull(VoiceCommands.rules("respond to Priya that sounds good")) // the AI decides
+        assertEquals(VoiceAction.Reply(null, "Ok see you soon"), VoiceCommands.rules("reply saying ok see you soon"))
+        // Where the name ends is a guess here: left to the AI.
+        assertNull(VoiceCommands.rules("reply to Rahul I'm busy with work"))
+        assertNull(VoiceCommands.rules("reply to Rahul I think that works for me"))
+        assertEquals(VoiceAction.Reply("Rahul", "I'm busy"), VoiceCommands.parseAi("""{"action":"reply","contact":"Rahul","message":"I'm busy"}"""))
+        assertEquals(VoiceAction.Reply(null, "Ok"), VoiceCommands.parseAi("""{"action":"reply","contact":"","message":"Ok"}"""))
+    }
+
+    @Test fun longNamesAreNotGuessed() {
+        assertNull(VoiceCommands.rules("send a WhatsApp to the guy from the gym that we need to reschedule"))
+        assertEquals(VoiceAction.WhatsApp("rahul sharma", "I'm late"), VoiceCommands.rules("send a WhatsApp to Rahul Sharma saying I'm late"))
+    }
+
     @Test fun freeFormIsLeftToTheAi() {
         assertNull(VoiceCommands.rules("remind me to buy milk when I get home"))
         assertNull(VoiceCommands.rules("what's the weather like"))

@@ -390,6 +390,13 @@
                     android:layout_marginTop="8dp"
                     android:text="Allow contacts (for “call…” and WhatsApp commands)" />
 
+                <Button
+                    android:id="@+id/btnWakeReplies"
+                    style="@style/ButtonTonal"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="8dp"
+                    android:text="Allow replying to messages (“reply to Rahul saying…”)" />
+
                 <TextView
                     style="@style/Label"
                     android:text="WAKE WORD" />

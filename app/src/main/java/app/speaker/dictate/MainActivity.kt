@@ -403,6 +403,23 @@ class MainActivity : Activity(), DictationEngine.Listener {
                 .show()
         }
 
+        findViewById<Button>(R.id.btnWakeReplies).setOnClickListener {
+            ui("Tap: Allow replying to messages")
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Allow VoxType to reply to messages?")
+                .setMessage("So you can say “reply to Rahul saying I'll call you later, go ahead” and the reply is sent " +
+                    "without opening the app, the way a smartwatch replies.\n\n" +
+                    "• Android calls this “notification access”. VoxType uses it only to find the reply button of " +
+                    "recent message notifications (WhatsApp, Telegram, SMS…).\n" +
+                    "• It keeps only the sender's name and that reply button, in memory, while the notification is " +
+                    "there. It never reads, stores or sends your messages.\n" +
+                    "• A reply is only sent when you say it and finish with “go ahead”.\n\n" +
+                    "On the next screen, turn on “VoxType replies”. You can turn it off there any time.")
+                .setPositiveButton("Continue") { _, _ -> ReplyListener.openSettings(this) }
+                .setNegativeButton("Not now", null)
+                .show()
+        }
+
         findViewById<Button>(R.id.btnWakeVoice).setOnClickListener {
             ui("Tap: Set wake word by voice")
             if (!hasMic()) { toast("Allow the microphone first"); requestPerms(); return@setOnClickListener }
@@ -446,6 +463,8 @@ class MainActivity : Activity(), DictationEngine.Listener {
     private fun refreshWakeState() {
         findViewById<View>(R.id.btnWakeContacts).visibility =
             if (prefs.commandsEnabled && !Contacts.allowed(this)) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.btnWakeReplies).visibility =
+            if (prefs.commandsEnabled && !ReplyListener.allowed(this)) View.VISIBLE else View.GONE
         val label = findViewById<TextView>(R.id.txtWakeState)
         val (text, color) = when {
             !prefs.wakeEnabled -> "Off" to R.color.text_secondary
@@ -1225,6 +1244,9 @@ class MainActivity : Activity(), DictationEngine.Listener {
                     "words go to the AI provider you chose, to work out the action. Actions run through your phone's own apps.\n" +
                     "• Contacts (optional, for “call…” and WhatsApp commands): the name you said is looked up on this phone " +
                     "when the command runs; contacts are never stored or sent. You tap Call or Send yourself.\n" +
+                    "• Replying to messages (optional, notification access): VoxType keeps only the sender's name and the " +
+                    "reply button of recent message notifications, in memory. It never reads, stores or sends your messages; " +
+                    "it sends a reply only when you say one and finish with “go ahead”.\n" +
                     "• Notes: kept on this phone only (never backed up) until you delete them. If AI cleanup is on, " +
                     "the note's text is sent to the AI provider you chose to fix grammar and rephrase it.\n" +
                     "• API keys and settings stay on this phone (not backed up) and go only to that provider.\n" +

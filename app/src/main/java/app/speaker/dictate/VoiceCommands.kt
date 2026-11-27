@@ -38,6 +38,11 @@ sealed class VoiceAction {
     data class Call(val contact: String) : VoiceAction()
     /** Opens the WhatsApp chat with the message typed in; the user taps Send. */
     data class WhatsApp(val contact: String, val message: String) : VoiceAction()
+    /**
+     * Replies to a recent message notification from [contact] (null = the latest one) through its reply box, with no
+     * tap. No such notification: falls back to opening WhatsApp with the reply typed in.
+     */
+    data class Reply(val contact: String?, val message: String) : VoiceAction()
     /** Opens the calendar app with the event filled in; the user taps Save. [start] = epoch millis. */
     data class CalendarEvent(val title: String, val start: Long, val minutes: Int = 60, val allDay: Boolean = false) : VoiceAction()
     data class Unknown(val why: String) : VoiceAction()
@@ -178,6 +183,14 @@ object VoiceCommands {
             })
         }
 
+        // Reply: "reply to Rahul saying I'll call you later", "reply to Mom: on my way", "reply saying ok"
+        // (Not "that": "reply to Rahul I think that works" has no clear end to the name; the AI decides those.)
+        Regex("^(?:reply|respond|answer)\\s+(?:to\\s+)?(.+?)\\s*(?:,|:|\\bsaying\\b)\\s*(.+)$").find(t)
+            ?.takeIf { !it.groupValues[1].startsWith("saying") && isName(it.groupValues[1]) }
+            ?.let { return VoiceAction.Reply(it.groupValues[1].trim(), messageOf(raw, it.groupValues[2])) }
+        Regex("^(?:reply|respond)\\s*(?:,|:|\\bsaying\\b|\\bwith\\b)\\s*(.+)$").find(t)
+            ?.let { return VoiceAction.Reply(null, messageOf(raw, it.groupValues[1])) }
+
         // Calendar: "add a meeting with Rahul tomorrow at 3", "schedule a dentist appointment on Friday at 10:30 am"
         calendarRule(t)?.let { return it }
 
@@ -185,11 +198,11 @@ object VoiceCommands {
         // "WhatsApp Mom I'll be late", "message Priya on WhatsApp saying hi"
         val wa = "(?:whats\\s?app|whatsapp)"
         Regex("^(?:send\\s+)?(?:an?\\s+)?$wa(?:\\s+message)?\\s+to\\s+(.+?)\\s*(?:,|:|\\bsaying\\b|\\bthat says\\b|\\bthat\\b)\\s*(.+)$").find(t)
-            ?.let { return VoiceAction.WhatsApp(it.groupValues[1].trim(), messageOf(raw, it.groupValues[2])) }
+            ?.takeIf { isName(it.groupValues[1]) }?.let { return VoiceAction.WhatsApp(it.groupValues[1].trim(), messageOf(raw, it.groupValues[2])) }
         Regex("^(?:tell|message|text|send|ask)\\s+(.+?)\\s+(?:on|via|through|in)\\s+$wa\\s*(?:,|:|\\bsaying\\b|\\bthat\\b)?\\s*(.+)$").find(t)
-            ?.let { return VoiceAction.WhatsApp(it.groupValues[1].trim(), messageOf(raw, it.groupValues[2])) }
+            ?.takeIf { isName(it.groupValues[1]) }?.let { return VoiceAction.WhatsApp(it.groupValues[1].trim(), messageOf(raw, it.groupValues[2])) }
         Regex("^$wa\\s+(.+?)\\s*(?:,|:|\\bsaying\\b|\\bthat\\b)\\s*(.+)$").find(t)
-            ?.let { return VoiceAction.WhatsApp(it.groupValues[1].trim(), messageOf(raw, it.groupValues[2])) }
+            ?.takeIf { isName(it.groupValues[1]) }?.let { return VoiceAction.WhatsApp(it.groupValues[1].trim(), messageOf(raw, it.groupValues[2])) }
 
         // Call: "call Mom", "phone Rahul", "dial 98765 43210"
         Regex("^(?:call|phone|ring|dial)\\s+(.+?)(?:\\s+(?:now|please|on (?:his|her|their|the) (?:mobile|phone|cell)))?$").find(t)
@@ -211,6 +224,9 @@ object VoiceCommands {
         }
         return null
     }
+
+    /** Who a message is for: a name of at most 3 words ("Mom", "Rahul Sharma"). Longer = the split was a guess. */
+    private fun isName(s: String) = s.trim().split(Regex("\\s+")).size in 1..3
 
     private val WEEKDAYS = listOf("sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday")
 
@@ -300,6 +316,9 @@ object VoiceCommands {
             "settings" -> str("panel").let {
                 if (it in setOf("wifi", "bluetooth", "internet", "volume")) VoiceAction.SettingsPanel(it) else VoiceAction.Unknown("I can't open that setting")
             }
+            "reply" -> str("message").let {
+                if (it.isEmpty()) VoiceAction.Unknown("What should the reply say?") else VoiceAction.Reply(str("contact").ifEmpty { null }, it)
+            }
             "calendar" -> {
                 val start = runCatching {
                     java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US).parse(str("start"))?.time
@@ -340,6 +359,8 @@ object VoiceCommands {
         {"action":"settings","panel":"wifi|bluetooth|internet|volume"}   (apps can't switch these; this opens the panel)
         {"action":"calendar","title":"<short event title>","start":"YYYY-MM-DDTHH:MM","minutes":60,"all_day":false}
             (resolve "tomorrow", "next Friday", "in 2 hours" from the current date and time given below)
+        {"action":"reply","contact":"<who to reply to, or empty for the latest message>","message":"<the reply>"}
+            (use "reply" when the user says reply/respond/answer; "whatsapp" for a new message)
         {"action":"call","contact":"<contact name as said, or a phone number>"}
         {"action":"whatsapp","contact":"<contact name as said, or a phone number>","message":"<the message, written as the user would send it>"}
         {"action":"unknown","reason":"<short reason, e.g. I can't send emails yet>"}
@@ -423,6 +444,21 @@ object VoiceCommands {
                 start(ctx, intent)
                 Outcome(true, "Opening ${action.panel} settings")
             }
+            is VoiceAction.Reply -> {
+                val chat = if (ReplyListener.allowed(ctx)) ReplyListener.find(action.contact, preferApp = "com.whatsapp") else null
+                when {
+                    chat != null && ReplyListener.send(ctx, chat, action.message) -> Outcome(true, "↩ Replied to ${chat.name}")
+                    action.contact != null -> {
+                        // No message to answer (or no notification access): open WhatsApp with the reply typed in.
+                        val out = runAction(ctx, VoiceAction.WhatsApp(action.contact, action.message))
+                        if (!out.ok) out
+                        else if (!ReplyListener.allowed(ctx)) Outcome(true, out.message + " (allow replying in VoxType to skip the tap)")
+                        else Outcome(true, out.message)
+                    }
+                    !ReplyListener.allowed(ctx) -> Outcome(false, "Allow replying to messages in VoxType (Wake word card) first")
+                    else -> Outcome(false, "There's no recent message to reply to")
+                }
+            }
             is VoiceAction.CalendarEvent -> {
                 val end = action.start + action.minutes * 60_000L
                 start(ctx, Intent(Intent.ACTION_INSERT, android.provider.CalendarContract.Events.CONTENT_URI)
@@ -462,6 +498,7 @@ object VoiceCommands {
         is VoiceAction.Flashlight -> "🔦 ${if (action.on) "on" else "off"}"
         is VoiceAction.SettingsPanel -> action.panel
         is VoiceAction.CalendarEvent -> "📅 ${action.title.take(18)}, ${whenText(action.start, action.allDay)}"
+        is VoiceAction.Reply -> "↩ ${action.contact ?: "Reply"}: “${action.message.take(20)}”"
         is VoiceAction.Call -> "📞 Call ${action.contact}"
         is VoiceAction.WhatsApp -> "💬 ${action.contact}: “${action.message.take(20)}”"
         is VoiceAction.Unknown -> null

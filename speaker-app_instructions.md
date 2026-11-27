@@ -149,7 +149,12 @@ The public website is a separate repo: `D:\Projects\speaker-website` (GitHub Pag
   permission); `Contacts.international` adds the SIM country code (PhoneNumberUtils.formatNumberToE164).
   Step 3: calendar ("add a meeting with X tomorrow at 3": ACTION_INSERT into the calendar app, the user taps Save; no
   calendar permission). `calendarRule` covers today/tomorrow/<weekday> + "at <time>" (no am/pm: 1-7 = afternoon);
-  anything else goes to the AI ("start":"YYYY-MM-DDTHH:MM"). While undecided, the balloon previews a rule match ("⏰ Alarm
+  anything else goes to the AI ("start":"YYYY-MM-DDTHH:MM").
+  Step 4: replies (`ReplyListener.kt`, a NotificationListenerService "VoxType replies", notification access granted in
+  Settings after the Wake card's disclosure). It keeps, in memory only, chat name + the notification's free-form reply
+  action for recent messages (never text); "reply to X saying …" sends through RemoteInput (no tap). No matching
+  notification (or no access) + a name = falls back to the WhatsApp step-2 flow (tap Send). Reply rules accept only
+  "saying", ":" or "," after the name (names of 1-3 words, `isName`); other wordings go to the AI. While undecided, the balloon previews a rule match ("⏰ Alarm
   6:30 AM · say “go ahead”"). Rollback: git tag `v50-before-voice-commands`, APK in `dist/backup/`.
   History: a sherpa-onnx keyword spotter (25 Nov, 18 MB native lib) never detected the wake word on the user's phone
   and was dropped; don't bring it back.
