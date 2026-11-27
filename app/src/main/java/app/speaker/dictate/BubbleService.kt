@@ -374,7 +374,7 @@ class BubbleService : Service(), DictationEngine.Listener {
             return
         }
         val listener = wake ?: WakeListener(this, wakeEvents).also { wake = it }
-        listener.start(prefs.wakeName)
+        listener.start(prefs.wakeName, prefs.wakeSpellings)
         if (listener.isRunning && !wakeListening) {
             wakeListening = true
             log("Wake word: listening for \"${prefs.wakeName}\"${if (testing) " (test)" else ""}")

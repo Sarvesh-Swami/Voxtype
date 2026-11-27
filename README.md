@@ -21,7 +21,8 @@ until you tap again or leave the text field.
   notification or Quick Settings tile), speak, and say "save it". The note is cleaned up by AI (grammar, clear and concise) and your original words are kept.
 - **Wake word** (optional): while the bubble is on screen, say "Hey Voxy" (or your own wake word). A chime plays, the
   character opens his laptop with a "Taking a note…" balloon: say your note, then "save it". Silence for 6 s = back to
-  sleep. Recognised offline by the phone; audio is never stored or sent.
+  sleep. Recognised offline by the phone; audio is never stored or sent. *Set by voice* records your wake word a
+  few times (guided), so VoxType learns exactly how your phone hears it.
 - **No account, no servers, no ads, no analytics.** Your keys and settings stay on your phone.
 
 ## Speech engines (bring your own key)

@@ -126,6 +126,14 @@ The public website is a separate repo: `D:\Projects\speaker-website` (GitHub Pag
   the wake word seed the note (`WakePhrase.noteWords` drops a leading "take a note", also misheard "taken out").
   Nothing said within `WAKE_NOTE_SILENCE_MS` (6 s) = cancelled quietly, `Chime.sleep()`, balloon "Zzz…". "save it" =
   saved, balloon "Saved! ✓". Logs: `Speaker.wake`, `Balloon:`.
+  Set by voice (`WakeVoiceSetup.kt`, Wake word card): a guided dialog records the wake word 4 times with the same
+  on-device recognizer (chime → "say it now" with live words and a mic-level bar → "✓ Heard …" → next; a missed take
+  is repeated, 3 misses in a row = "check the microphone"). It saves the most common result as `Prefs.wakeName` and
+  every usable spelling the phone wrote (best guesses + alternatives) as `Prefs.wakeSpellings`; `WakePhrase.find`
+  accepts those closely (same sound-alike form), on top of the fuzzy name match. `WakePhrase.usableSpelling` drops
+  spellings made only of everyday words (`COMMON`, words under 4 letters): "a spy" would fire in conversation.
+  Typing a different name clears the spellings. The bubble's wake listener is paused (`holdWake`) while it runs;
+  no audio is kept. Logs: `Speaker.wakesetup`.
   History: a sherpa-onnx keyword spotter (25 Nov, 18 MB native lib) never detected the wake word on the user's phone
   and was dropped; don't bring it back.
 - Characters (`Characters.kt`): `CharacterBubble` is the bubble API (mode/speaking/faceLeft/nudge/wake) that

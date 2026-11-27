@@ -123,6 +123,14 @@ class Prefs(context: Context) {
         get() = str("wake_name", WakePhrase.DEFAULT_NAME).ifBlank { WakePhrase.DEFAULT_NAME }
         set(v) = sp.edit().putString("wake_name", v.trim()).apply()
 
+    /**
+     * How this phone writes the user's wake word, recorded by voice (Set by voice). Empty = typed only. They belong to
+     * [wakeName]: typing a different name clears them.
+     */
+    var wakeSpellings: List<String>
+        get() = str("wake_spellings").split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+        set(v) = sp.edit().putString("wake_spellings", v.joinToString("\n")).apply()
+
     /** The floating character (a [Characters] id): "classic" (free) or "maya" (premium). */
     var character: String
         get() = str("character", Characters.CLASSIC.id)

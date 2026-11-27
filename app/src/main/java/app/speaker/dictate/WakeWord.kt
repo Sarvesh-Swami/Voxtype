@@ -89,21 +89,46 @@ object WakePhrase {
     /** One match: [rest] = the original words after the wake word (what the user went on to say). */
     data class Match(val rest: String)
 
-    /** Finds the wake word [name] anywhere in [text]. */
-    fun find(name: String, text: String): Match? {
-        val wanted = words(name)
-        if (wanted.isEmpty()) return null
+    /**
+     * Finds the wake word in [text]: the typed [name] (forgiving, see [similar]), or one of the [spellings] recorded
+     * by voice (how this phone actually writes the user's wake word; matched closely, as they are already real).
+     */
+    fun find(name: String, text: String, spellings: List<String> = emptyList()): Match? {
         val original = text.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
         val heard = original.map(::clean)
-        for (start in heard.indices) {
-            if (start + wanted.size > heard.size) break
-            val ok = wanted.indices.all { j -> heard[start + j].isNotEmpty() && similar(heard[start + j], wanted[j], j == 0) }
-            if (ok) {
-                val rest = original.drop(start + wanted.size).joinToString(" ").trimStart(',', '.', ';', ':', '!', '?', '-', ' ')
-                return Match(rest)
+        fun at(wanted: List<String>, same: (String, String, Int) -> Boolean): Match? {
+            if (wanted.isEmpty()) return null
+            for (start in heard.indices) {
+                if (start + wanted.size > heard.size) break
+                val ok = wanted.indices.all { j -> heard[start + j].isNotEmpty() && same(heard[start + j], wanted[j], j) }
+                if (ok) {
+                    val rest = original.drop(start + wanted.size).joinToString(" ").trimStart(',', '.', ';', ':', '!', '?', '-', ' ')
+                    return Match(rest)
+                }
             }
+            return null
         }
+        at(words(name)) { h, w, j -> similar(h, w, j == 0) }?.let { return it }
+        for (s in spellings) at(words(s)) { h, w, _ -> h == w || sound(h) == sound(w) }?.let { return it }
         return null
+    }
+
+    // Everyday words: a recorded spelling made only of these (plus very short words) would fire in normal speech.
+    private val COMMON = setOf(
+        "hey", "hi", "hai", "hello", "ok", "okay", "a", "an", "the", "you", "your", "yes", "no", "yeah", "please", "thanks",
+        "thank", "good", "what", "this", "that", "here", "there", "is", "it", "its", "i", "me", "my", "we", "and", "so",
+        "go", "stop", "come", "on", "to", "of", "in", "for", "with", "say", "said", "take", "note", "save", "cancel",
+        "google", "alexa", "siri", "hay", "he", "she", "they", "be", "do", "not", "all", "one", "two", "now", "time",
+    )
+
+    /**
+     * Whether [spelling] (what the phone wrote for the user's wake word) is safe to listen for: 1-5 words, with at least
+     * one unusual word of 4+ letters. "a spy" or "hey you" would fire in ordinary conversation.
+     */
+    fun usableSpelling(spelling: String): Boolean {
+        val w = words(spelling)
+        if (w.isEmpty() || w.size > 5) return false
+        return w.any { it.length >= 4 && it !in COMMON }
     }
 }
 
@@ -161,9 +186,13 @@ class WakeListener(private val ctx: Context, private val events: Events) {
     var isRunning = false
         private set
 
-    /** Starts listening for [wakeName], or just switches to it if already listening. */
-    fun start(wakeName: String) {
+    /** Spellings of the wake word recorded by voice (see [WakePhrase.find]). */
+    private var spellings: List<String> = emptyList()
+
+    /** Starts listening for [wakeName] (and its recorded [wakeSpellings]), or just switches to them if already listening. */
+    fun start(wakeName: String, wakeSpellings: List<String> = emptyList()) {
         name = wakeName
+        spellings = wakeSpellings
         if (isRunning) return
         if (!supported(ctx)) {
             events.onWakeError("this phone has no on-device speech recognition (Android 13+ needed)", fatal = true)
@@ -291,7 +320,7 @@ class WakeListener(private val ctx: Context, private val events: Events) {
 
     private fun wake(text: String, from: String) {
         if (!isRunning) return
-        val match = WakePhrase.find(name, text) ?: return
+        val match = WakePhrase.find(name, text, spellings) ?: return
         Log.i(TAG, "Wake word HEARD in $from: ${spoken(text)}")
         stop("wake word heard")
         events.onWake(match.rest)
@@ -330,7 +359,7 @@ class WakeListener(private val ctx: Context, private val events: Events) {
         override fun onPartialResults(partialResults: Bundle?) {
             event()
             val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-            if (text.isBlank() || WakePhrase.find(name, text) == null) return
+            if (text.isBlank() || WakePhrase.find(name, text, spellings) == null) return
             if (heardAt == 0L) {
                 heardAt = SystemClock.elapsedRealtime()
                 Log.i(TAG, "Wake word in the live words; waiting for the rest of the phrase")
@@ -347,7 +376,7 @@ class WakeListener(private val ctx: Context, private val events: Events) {
             errorStreak = 0
             val text = segmentResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
             main.removeCallbacks(settle)
-            val matched = text.isNotEmpty() && WakePhrase.find(name, text) != null
+            val matched = text.isNotEmpty() && WakePhrase.find(name, text, spellings) != null
             if (text.isNotEmpty()) {
                 Log.d(TAG, "Wake word: phrase ${spoken(text)} -> ${if (matched) "WAKE WORD" else "not the wake word"}")
                 events.onPhrase(text, matched)

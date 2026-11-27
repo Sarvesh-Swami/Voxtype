@@ -322,8 +322,13 @@ class MainActivity : Activity(), DictationEngine.Listener {
             if (WakePhrase.words(typed).size == 1 && typed.length < 6) toast("Short wake words trigger by mistake more often. Try adding “Hey”")
             if (typed != prefs.wakeName) {
                 prefs.wakeName = typed
-                ui("Wake word set to \"$typed\"")
+                if (prefs.wakeSpellings.isNotEmpty()) {
+                    prefs.wakeSpellings = emptyList() // they were recorded for the old name
+                    toast("New wake word typed. Tap 🎙 Set by voice to record it for best results")
+                }
+                ui("Wake word set to \"$typed\" (typed)")
                 BubbleService.refresh(this)
+                refreshWakeSource()
             }
             if (name.text.toString() != typed) name.setText(typed)
             return true
@@ -375,6 +380,24 @@ class MainActivity : Activity(), DictationEngine.Listener {
                 .show()
         }
 
+        findViewById<Button>(R.id.btnWakeVoice).setOnClickListener {
+            ui("Tap: Set wake word by voice")
+            if (!hasMic()) { toast("Allow the microphone first"); requestPerms(); return@setOnClickListener }
+            if (!WakeListener.supported(this)) {
+                toast("This phone can't listen for a wake word (needs Android 13+ with on-device speech recognition)")
+                return@setOnClickListener
+            }
+            if (engine.state != DictationEngine.State.IDLE) { toast("Finish the dictation first"); return@setOnClickListener }
+            name.clearFocus()
+            wakeSetup = WakeVoiceSetup(this) {
+                name.setText(prefs.wakeName)
+                refreshWakeSource()
+                refreshWakeState()
+                BubbleService.refresh(this)
+            }.also { it.show() }
+        }
+        refreshWakeSource()
+
         findViewById<Button>(R.id.btnWakeTest).setOnClickListener {
             ui("Tap: Test wake word")
             if (!hasMic()) { toast("Allow the microphone first"); requestPerms(); return@setOnClickListener }
@@ -385,6 +408,16 @@ class MainActivity : Activity(), DictationEngine.Listener {
             it.postDelayed({ refreshStatus(); refreshWakeState() }, 800)
         }
         refreshWakeState()
+    }
+
+    private var wakeSetup: WakeVoiceSetup? = null
+
+    /** Under the wake word: typed, or recorded by voice (and which spellings it listens for). */
+    private fun refreshWakeSource() {
+        val spellings = prefs.wakeSpellings
+        findViewById<TextView>(R.id.txtWakeSource).text = if (spellings.isEmpty())
+            "✎ Typed. Recording it with 🎙 Set by voice makes it wake up more reliably."
+        else "🎙 Recorded by voice. Listens for: " + spellings.joinToString(", ") { "“$it”" }
     }
 
     private fun refreshWakeState() {
@@ -535,6 +568,7 @@ class MainActivity : Activity(), DictationEngine.Listener {
         // The in-app mic has no foreground service: Android blocks it in the background anyway, and an
         // app must not keep listening once the user has left it. The bubble is for other apps.
         engine.stopIfActive("app moved to the background")
+        if (wakeSetup?.isShowing == true) { ui("Wake word setup closed: app moved to the background"); wakeSetup?.dismiss() }
         super.onStop()
     }
 
