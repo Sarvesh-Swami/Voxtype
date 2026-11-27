@@ -115,12 +115,11 @@ class NotesActivity : Activity() {
 
     /** targetSdk 36 is edge-to-edge: pad for the status/navigation bars and the keyboard (as MainActivity does). */
     private fun applySystemBarPadding(root: View, header: View) {
-        val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        if (Build.VERSION.SDK_INT >= 30 && !dark) {
-            window.insetsController?.setSystemBarsAppearance(
-                android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
-                android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            )
+        if (Build.VERSION.SDK_INT >= 30) {
+            // Always light (paper header), even in the phone's dark mode: dark status- and navigation-bar icons.
+            val light = android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS or
+                android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+            window.insetsController?.setSystemBarsAppearance(light, light)
         }
         if (Build.VERSION.SDK_INT < 35) return
         val headerTop = header.paddingTop

@@ -900,10 +900,8 @@ class MainActivity : Activity(), DictationEngine.Listener {
      * height); the rest of the layout is padded for the navigation bar, cutouts and keyboard.
      */
     private fun applySystemBarPadding() {
-        val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        if (Build.VERSION.SDK_INT >= 30 && !dark) {
-            // Dark navigation-bar icons on our light background; status bar stays light-on-gradient.
-            // Light paper top bar and tab bar: dark status- and navigation-bar icons.
+        if (Build.VERSION.SDK_INT >= 30) {
+            // The app is always light (paper top bar and tab bar), even in the phone's dark mode: dark bar icons.
             val light = android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS or
                 android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
             window.insetsController?.setSystemBarsAppearance(light, light)
