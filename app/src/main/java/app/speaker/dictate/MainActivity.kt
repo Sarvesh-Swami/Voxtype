@@ -311,6 +311,15 @@ class MainActivity : Activity(), DictationEngine.Listener {
         val name = findViewById<EditText>(R.id.edtWakeName)
         name.setText(prefs.wakeName)
         sw.isChecked = prefs.wakeEnabled
+        findViewById<Switch>(R.id.swWakeCommands).apply {
+            isChecked = prefs.commandsEnabled
+            setOnCheckedChangeListener { _, on ->
+                if (on == prefs.commandsEnabled) return@setOnCheckedChangeListener
+                prefs.commandsEnabled = on
+                ui("Voice commands ${if (on) "ON" else "OFF"}")
+                toast(if (on) "Say “${prefs.wakeName}, set a timer for 5 minutes, go ahead”" else "The wake word only takes notes now")
+            }
+        }
 
         fun saveName(): Boolean {
             val typed = WakePhrase.display(name.text.toString())
@@ -1195,6 +1204,8 @@ class MainActivity : Activity(), DictationEngine.Listener {
                     "this phone only (never sent or backed up) until you clear them.\n" +
                     "• Wake word (optional, off by default): while the bubble is on screen, the microphone listens for your " +
                     "wake word with your phone's own offline speech recognition. That audio is never stored or sent.\n" +
+                    "• Voice commands (optional): understood on this phone. Only when the phone can't, the command's " +
+                    "words go to the AI provider you chose, to work out the action. Actions run through your phone's own apps.\n" +
                     "• Notes: kept on this phone only (never backed up) until you delete them. If AI cleanup is on, " +
                     "the note's text is sent to the AI provider you chose to fix grammar and rephrase it.\n" +
                     "• API keys and settings stay on this phone (not backed up) and go only to that provider.\n" +

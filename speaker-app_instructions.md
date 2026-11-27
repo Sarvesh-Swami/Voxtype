@@ -32,6 +32,9 @@ The public website is a separate repo: `D:\Projects\speaker-website` (GitHub Pag
   `dev-local` and build `assembleDebug bundleRelease` to prove the repo builds without it.
 
 ## Builds
+- **Unit tests (JVM, no phone):** `gradlew testDebugUnitTest` runs `app/src/test` (voice commands, note commands,
+  wake-word matching). JUnit + org.json are test-only dependencies; the APK has none. Add a test with every
+  behaviour change to those parsers.
 - **Phone test build:** `gradlew assembleDebug` → `app/build/outputs/apk/debug/app-debug.apk`.
 - **Play:** `gradlew bundleRelease lintRelease` → `app/build/outputs/bundle/release/app-release.aab` (upload it plus
   `app/build/outputs/mapping/release/mapping.txt`). Signed with the upload key `keystore/speaker-upload.jks` +
@@ -134,6 +137,14 @@ The public website is a separate repo: `D:\Projects\speaker-website` (GitHub Pag
   spellings made only of everyday words (`COMMON`, words under 4 letters): "a spy" would fire in conversation.
   Typing a different name clears the spellings. The bubble's wake listener is paused (`holdWake`) while it runs;
   no audio is kept. Logs: `Speaker.wakesetup`.
+  Voice commands (`VoiceCommands.kt`, `Prefs.commandsEnabled`, on by default; off = wake word only takes notes, as
+  in v50): a wake session starts UNDECIDED (balloon "Listening…"). "take a note…" first = NOTE (as before; "save it").
+  A phrase ending in "go ahead" (`CommandWords.beforeGoAhead`) runs everything said so far as a command
+  (`BubbleService.runVoiceCommand`, `NoteEnd.COMMAND`: nothing saved). `VoiceCommands.understand` = `rules()` offline
+  first, else the user's LLM (`Transcriber.command`, JSON per `AI_INSTRUCTIONS`, parsed by `parseAi`). `run()` uses
+  standard intents only (AlarmClock, launcher, web search, Maps, media keys, torch, settings panels); activities start
+  from the service thanks to the overlay permission. While undecided, the balloon previews a rule match ("⏰ Alarm
+  6:30 AM · say “go ahead”"). Rollback: git tag `v50-before-voice-commands`, APK in `dist/backup/`.
   History: a sherpa-onnx keyword spotter (25 Nov, 18 MB native lib) never detected the wake word on the user's phone
   and was dropped; don't bring it back.
 - Characters (`Characters.kt`): `CharacterBubble` is the bubble API (mode/speaking/faceLeft/nudge/wake) that

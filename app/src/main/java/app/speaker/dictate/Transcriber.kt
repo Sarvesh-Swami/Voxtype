@@ -107,6 +107,10 @@ class Transcriber(private val prefs: Prefs) {
     }
 
     /** One system + user message to the chosen LLM. */
+    /** Voice command -> the AI's JSON action (see [VoiceCommands.AI_INSTRUCTIONS]). [now] = local date and time. */
+    fun command(text: String, now: String): String =
+        complete(VoiceCommands.AI_INSTRUCTIONS + "\nIt is now $now (the user's local time).", text)
+
     private fun complete(system: String, text: String): String {
         val p = LlmProvider.from(prefs.llmProvider)
         val key = prefs.apiKey(p.vendor)

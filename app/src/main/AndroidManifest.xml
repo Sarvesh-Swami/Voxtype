@@ -12,10 +12,18 @@
     <!-- No REQUEST_INSTALL_PACKAGES here: Google Play forbids self-updating. Only debug builds with the
          private, git-ignored dev-local/android/AndroidManifest.xml add it, for the sideload-only Update button. -->
 
-    <!-- Lets the built-in Android recognizer be found on Android 11+ -->
+    <!-- Voice commands: "set an alarm / a timer" through the phone's clock app (no access to existing alarms). -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+
+    <!-- Lets the built-in Android recognizer be found on Android 11+. Launcher apps: "open YouTube" finds the app by
+         its name (only apps with a home-screen icon, not every installed package). -->
     <queries>
         <intent>
             <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
         </intent>
     </queries>
 

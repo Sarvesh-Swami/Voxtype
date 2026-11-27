@@ -378,6 +378,11 @@
                     android:layout_marginTop="10dp"
                     android:text="Listen for my wake word" />
 
+                <Switch
+                    android:id="@+id/swWakeCommands"
+                    style="@style/SwitchRow"
+                    android:text="Voice commands: end with “go ahead” (alarms, timers, apps, music…)" />
+
                 <TextView
                     style="@style/Label"
                     android:text="WAKE WORD" />

@@ -410,8 +410,11 @@ class BubbleService : Service(), DictationEngine.Listener {
             }
             micFreedAt = android.os.SystemClock.elapsedRealtime()
             if (engine.state != DictationEngine.State.IDLE || noteSession || processing) { updateWake(); return }
-            val words = WakePhrase.noteWords(rest)
-            log("Wake word heard: taking a note (${words.length} chars said after it)")
+            val commands = prefs.commandsEnabled
+            // Commands on: the words decide ("take a note…" = note, "… go ahead" = command), so pass them as said.
+            val words = if (commands) rest.trim() else WakePhrase.noteWords(rest)
+            log("Wake word heard: ${if (commands) "listening for a note or a command" else "taking a note"} " +
+                "(${words.length} chars said after it)")
             startNoteSession("wake word", words, fromWake = true)
         }
 
@@ -1019,12 +1022,17 @@ class BubbleService : Service(), DictationEngine.Listener {
     // bubble tap = Save), or stays quiet for NOTE_SILENCE_MS. Saved notes go to NoteStore; NoteCleaner then fixes
     // grammar and rephrases them with the user's AI provider, keeping the original words too.
 
-    private enum class NoteEnd { NONE, SAVE, CANCEL }
+    /** COMMAND: the session was a voice command ("… go ahead"); nothing is saved as a note. */
+    private enum class NoteEnd { NONE, SAVE, CANCEL, COMMAND }
     private var noteSession = false
     /** Between asking for a note and its microphone opening (the wake word must not take the mic meanwhile). */
     private var noteStarting = false
     /** The pending start of the note (cancelled if the service stops before the mic opens). */
     private var noteStart = Runnable {}
+    /** What a wake session turned out to be. UNDECIDED: could still be a note or a command. */
+    private enum class WakeKind { NOTE, UNDECIDED }
+    private var wakeKind = WakeKind.NOTE
+
     /** This note was started by the wake word (it goes back to sleep if nothing is said). */
     private var wakeNote = false
     private var noteHeard = false
@@ -1044,6 +1052,7 @@ class BubbleService : Service(), DictationEngine.Listener {
     private var noteStartedAt = 0L
     private var noteCard: LinearLayout? = null
     private var noteCardText: TextView? = null
+    private var noteCardTitle: TextView? = null
     private var noteCardLive: TextView? = null
     private var noteCardParams: WindowManager.LayoutParams? = null
 
@@ -1078,7 +1087,7 @@ class BubbleService : Service(), DictationEngine.Listener {
             // Laptop open and the balloon right away; the mic opens once the chime is over.
             bubble?.wake()
             bubble?.mode = CharacterBubble.Mode.LISTENING
-            showBalloon("Taking a note…")
+            showBalloon(if (prefs.commandsEnabled) "Listening…" else "Taking a note…")
         }
         // Start listening just after the sound, so the recognizer doesn't hear it (and, after the wake word, once
         // the phone's speech service has let go of the wake listener).
@@ -1106,7 +1115,9 @@ class BubbleService : Service(), DictationEngine.Listener {
             if (wakeNote) " (from the wake word: ends if nothing is said within ${WAKE_NOTE_SILENCE_MS / 1000} s)" else "")
         noteHeard = false
         noteQuiet = false
-        showBalloon("Taking a note…")
+        // A wake session with commands on is undecided until the words say "take a note" or "… go ahead".
+        wakeKind = if (wakeNote && prefs.commandsEnabled) WakeKind.UNDECIDED else WakeKind.NOTE
+        showBalloon(if (wakeKind == WakeKind.UNDECIDED) "Listening…" else "Taking a note…")
         mainHandler.removeCallbacks(wakeNoteSilence)
         if (wakeNote) mainHandler.postDelayed(wakeNoteSilence, WAKE_NOTE_SILENCE_MS)
         showNoteCard()
@@ -1126,6 +1137,27 @@ class BubbleService : Service(), DictationEngine.Listener {
             return
         }
         noteCardLive?.visibility = View.GONE
+        var phrase = phrase
+        if (wakeKind == WakeKind.UNDECIDED) {
+            // "take a note …" at the start: it's a note (the command words are dropped).
+            if (noteText.isEmpty()) {
+                val rest = WakePhrase.noteWords(phrase)
+                if (rest != phrase.trim()) {
+                    wakeKind = WakeKind.NOTE
+                    log("Wake session: \"take a note\" heard; it's a note")
+                    showBalloon("Taking a note…")
+                    noteCardTitle?.text = "🗒 New note"
+                    phrase = rest
+                    if (phrase.isBlank()) { updateNoteCard(); return }
+                }
+            }
+            // "… go ahead" at the end: run everything said so far as a command.
+            if (wakeKind == WakeKind.UNDECIDED) CommandWords.beforeGoAhead(phrase)?.let { before ->
+                val sep = if (noteText.isNotEmpty() && before.isNotEmpty()) " " else ""
+                runVoiceCommand((noteText.toString() + sep + before).trim())
+                return
+            }
+        }
         val command = NoteCommands.find(phrase)
         val words = command?.before ?: phrase
         if (words.isNotBlank()) {
@@ -1133,10 +1165,38 @@ class BubbleService : Service(), DictationEngine.Listener {
             noteText.append(sep).append(words)
         }
         updateNoteCard()
+        if (wakeKind == WakeKind.UNDECIDED && command == null) {
+            // Show what would happen, so the user knows to finish with "go ahead".
+            VoiceCommands.rules(noteText.toString())?.let(VoiceCommands::preview)?.let { showBalloon("$it · say “go ahead”") }
+        }
         if (command != null) {
             log("Voice note: heard the ${command.command} command (note ${noteText.length} chars)")
             noteEnd = if (command.command == NoteCommands.Command.SAVE) NoteEnd.SAVE else NoteEnd.CANCEL
             engine.stopIfActive("voice note: ${command.command}")
+        }
+    }
+
+    /**
+     * "… go ahead" in a wake session: stop listening, work out the command (phone rules, else the AI) and run it.
+     * Nothing is saved as a note. The balloon shows progress and the result.
+     */
+    private fun runVoiceCommand(text: String) {
+        log("Voice command: ${spoken(text)}")
+        noteEnd = NoteEnd.COMMAND
+        engine.stopIfActive("voice command")
+        if (text.isBlank()) {
+            showBalloon("What should I do?", hideAfterMs = 2_000)
+            cue(NoteCue.CANCEL)
+            return
+        }
+        showBalloon("On it…")
+        VoiceCommands.understand(this, text) { action, how ->
+            if (!isRunning) return@understand
+            val out = VoiceCommands.run(this, action)
+            log("Voice command ${if (out.ok) "done" else "not done"} ($how): ${out.message}")
+            cue(if (out.ok) NoteCue.SAVED else NoteCue.CANCEL)
+            showBalloon(out.message.take(40), hideAfterMs = 2_500)
+            toast(out.message)
         }
     }
 
@@ -1199,6 +1259,7 @@ class BubbleService : Service(), DictationEngine.Listener {
         noteText.setLength(0)
         hideNoteCard()
         when {
+            end == NoteEnd.COMMAND -> log("Voice command session over (nothing saved as a note)")
             quiet -> { Chime.sleep(); showBalloon("Zzz…", hideAfterMs = 1_200) }
             end == NoteEnd.CANCEL -> {
                 log("Voice note discarded (${text.length} chars)"); cue(NoteCue.CANCEL); toast("Note discarded")
@@ -1283,7 +1344,7 @@ class BubbleService : Service(), DictationEngine.Listener {
             setOnClickListener { onTap() }
         }
         val title = TextView(this).apply {
-            text = "🗒 New note"
+            text = if (wakeKind == WakeKind.UNDECIDED) "🎙 Note or command…" else "🗒 New note"
             textSize = 13f
             setTextColor(0xFFFFD23F.toInt())
             typeface = android.graphics.Typeface.DEFAULT_BOLD
@@ -1340,7 +1401,7 @@ class BubbleService : Service(), DictationEngine.Listener {
         ).apply { gravity = Gravity.TOP or Gravity.START }
         runCatching { wm.addView(layout, lp) }
             .onSuccess {
-                noteCard = layout; noteCardText = body; noteCardLive = live; noteCardParams = lp
+                noteCard = layout; noteCardText = body; noteCardLive = live; noteCardParams = lp; noteCardTitle = title
                 updateNoteCard()
             }
             .onFailure { log("Note card could not be shown: $it") }
@@ -1369,7 +1430,7 @@ class BubbleService : Service(), DictationEngine.Listener {
 
     private fun hideNoteCard() {
         noteCard?.let { runCatching { wm.removeView(it) } }
-        noteCard = null; noteCardText = null; noteCardLive = null; noteCardParams = null
+        noteCard = null; noteCardText = null; noteCardLive = null; noteCardParams = null; noteCardTitle = null
     }
 
     private fun openNotes() {

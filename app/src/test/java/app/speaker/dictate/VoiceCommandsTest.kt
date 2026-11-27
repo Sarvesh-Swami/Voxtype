@@ -1,0 +1,98 @@
+package app.speaker.dictate
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Voice commands: "go ahead" detection, the offline rules and reading the AI's JSON. Run: gradlew testDebugUnitTest */
+class VoiceCommandsTest {
+
+    // ---------------- "go ahead" ----------------
+
+    @Test fun goAheadAtTheEnd() {
+        assertEquals("set an alarm for 6:30", CommandWords.beforeGoAhead("set an alarm for 6:30 go ahead"))
+        assertEquals("set an alarm for 6:30", CommandWords.beforeGoAhead("set an alarm for 6:30, go ahead."))
+        assertEquals("open YouTube", CommandWords.beforeGoAhead("open YouTube okay go ahead"))
+        assertEquals("open YouTube", CommandWords.beforeGoAhead("open YouTube go ahead please"))
+        assertEquals("", CommandWords.beforeGoAhead("go ahead"))
+    }
+
+    @Test fun goAheadInTheMiddleIsJustWords() {
+        assertNull(CommandWords.beforeGoAhead("I told him to go ahead with the plan"))
+        assertNull(CommandWords.beforeGoAhead("set a timer"))
+        assertNull(CommandWords.beforeGoAhead("go ahead and call me"))
+    }
+
+    // ---------------- alarms ----------------
+
+    @Test fun alarms() {
+        assertEquals(VoiceAction.Alarm(6, 30), VoiceCommands.rules("set an alarm for 6:30 am"))
+        assertEquals(VoiceAction.Alarm(18, 30), VoiceCommands.rules("Set an alarm for 6:30 p.m."))
+        assertEquals(VoiceAction.Alarm(7, 0), VoiceCommands.rules("wake me up at 7 am"))
+        assertEquals(VoiceAction.Alarm(0, 15), VoiceCommands.rules("set alarm at 12:15 am"))
+        assertEquals(VoiceAction.Alarm(21, 0), VoiceCommands.rules("alarm at 21:00"))
+        assertEquals(VoiceAction.Alarm(6, 30), VoiceCommands.rules("set an alarm for 630 am"))
+        // No am/pm: the next 6:30 from now, morning or evening.
+        val a = VoiceCommands.rules("set an alarm for 6:30") as VoiceAction.Alarm
+        assertTrue(a.hour == 6 || a.hour == 18)
+        assertEquals(30, a.minute)
+    }
+
+    // ---------------- timers ----------------
+
+    @Test fun timers() {
+        assertEquals(VoiceAction.Timer(600), VoiceCommands.rules("set a timer for 10 minutes"))
+        assertEquals(VoiceAction.Timer(5400), VoiceCommands.rules("timer 1 hour 30 minutes"))
+        assertEquals(VoiceAction.Timer(300), VoiceCommands.rules("start a five minute timer"))
+        assertEquals(VoiceAction.Timer(45), VoiceCommands.rules("set a timer for 45 seconds"))
+        assertEquals(VoiceAction.Timer(5400), VoiceCommands.rules("set a timer for an hour and a half"))
+        assertEquals(VoiceAction.Timer(5400), VoiceCommands.rules("set a timer for one and a half hours"))
+        assertEquals(VoiceAction.Timer(150), VoiceCommands.rules("timer for 2 and a half minutes"))
+        assertNull(VoiceCommands.rules("set a timer")) // how long? the AI asks / says so
+    }
+
+    // ---------------- the rest ----------------
+
+    @Test fun appsSearchNavigation() {
+        assertEquals(VoiceAction.OpenApp("youtube"), VoiceCommands.rules("Open YouTube"))
+        assertEquals(VoiceAction.OpenApp("spotify"), VoiceCommands.rules("launch the Spotify app"))
+        assertEquals(VoiceAction.Search("pizza near me"), VoiceCommands.rules("search for pizza near me"))
+        assertEquals(VoiceAction.Search("the weather"), VoiceCommands.rules("google the weather"))
+        assertEquals(VoiceAction.Navigate("office"), VoiceCommands.rules("navigate to the office"))
+        assertEquals(VoiceAction.Navigate("mg road"), VoiceCommands.rules("take me to MG Road"))
+    }
+
+    @Test fun musicFlashlightSettings() {
+        assertEquals(VoiceAction.Media("pause"), VoiceCommands.rules("pause the music"))
+        assertEquals(VoiceAction.Media("play"), VoiceCommands.rules("play"))
+        assertEquals(VoiceAction.Media("next"), VoiceCommands.rules("next song"))
+        assertEquals(VoiceAction.Media("previous"), VoiceCommands.rules("previous track"))
+        assertEquals(VoiceAction.Flashlight(true), VoiceCommands.rules("turn on the flashlight"))
+        assertEquals(VoiceAction.Flashlight(false), VoiceCommands.rules("turn the torch off"))
+        assertEquals(VoiceAction.Flashlight(true), VoiceCommands.rules("flashlight on"))
+        assertEquals(VoiceAction.SettingsPanel("wifi"), VoiceCommands.rules("turn on wifi"))
+        assertEquals(VoiceAction.SettingsPanel("bluetooth"), VoiceCommands.rules("open bluetooth settings"))
+        assertEquals(VoiceAction.SettingsPanel("volume"), VoiceCommands.rules("open volume"))
+    }
+
+    @Test fun freeFormIsLeftToTheAi() {
+        assertNull(VoiceCommands.rules("remind me to buy milk when I get home"))
+        assertNull(VoiceCommands.rules("what's the weather like"))
+        assertNull(VoiceCommands.rules("I need to finish the report"))
+    }
+
+    // ---------------- the AI's reply ----------------
+
+    @Test fun aiReplies() {
+        assertEquals(VoiceAction.Alarm(7, 15), VoiceCommands.parseAi("""{"action":"alarm","hour":7,"minute":15,"label":""}"""))
+        assertEquals(VoiceAction.Timer(90), VoiceCommands.parseAi("```json\n{\"action\":\"timer\",\"seconds\":90}\n```"))
+        assertEquals(VoiceAction.OpenApp("Instagram"), VoiceCommands.parseAi("""Sure: {"action":"open_app","app":"Instagram"}"""))
+        assertEquals(VoiceAction.Media("next"), VoiceCommands.parseAi("""{"action":"media","command":"next"}"""))
+        assertTrue(VoiceCommands.parseAi("""{"action":"alarm","hour":25}""") is VoiceAction.Unknown)
+        assertTrue(VoiceCommands.parseAi("""{"action":"send_email","to":"x"}""") is VoiceAction.Unknown)
+        assertTrue(VoiceCommands.parseAi("I can't help with that") is VoiceAction.Unknown)
+        assertEquals(VoiceAction.Unknown("I can't send emails yet"),
+            VoiceCommands.parseAi("""{"action":"unknown","reason":"I can't send emails yet"}"""))
+    }
+}

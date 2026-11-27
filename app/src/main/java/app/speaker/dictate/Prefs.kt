@@ -131,6 +131,14 @@ class Prefs(context: Context) {
         get() = str("wake_spellings").split('\n').map { it.trim() }.filter { it.isNotEmpty() }
         set(v) = sp.edit().putString("wake_spellings", v.joinToString("\n")).apply()
 
+    /**
+     * Voice commands after the wake word ("Hey Spidey, set an alarm for 7, go ahead"). Off = the wake word only takes
+     * notes, exactly as before commands existed.
+     */
+    var commandsEnabled: Boolean
+        get() = sp.getBoolean("commands_enabled", true)
+        set(v) = sp.edit().putBoolean("commands_enabled", v).apply()
+
     /** The floating character (a [Characters] id): "classic" (free) or "maya" (premium). */
     var character: String
         get() = str("character", Characters.CLASSIC.id)
