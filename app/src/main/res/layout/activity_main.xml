@@ -344,6 +344,65 @@
                     android:text="Clean up notes with AI (grammar, clear and short)" />
             </LinearLayout>
 
+            <!-- ===== Wake word (MainActivity.setupWake) ===== -->
+            <LinearLayout style="@style/Card">
+
+                <LinearLayout style="@style/CardHeader">
+
+                    <ImageView
+                        style="@style/CardIcon"
+                        android:src="@drawable/ic_wave" />
+
+                    <TextView
+                        style="@style/CardTitle"
+                        android:text="Wake word" />
+
+                    <TextView
+                        android:id="@+id/txtWakeState"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="sans-serif-medium"
+                        android:text="Off"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <TextView
+                    style="@style/Body"
+                    android:layout_marginTop="10dp"
+                    android:text="Hands-free: while the bubble is on screen, say your wake word instead of tapping it. “Hey Voxy, take a note…” starts a note; anything else is dictated into the text box. Your phone recognises it offline; audio is never stored or sent." />
+
+                <Switch
+                    android:id="@+id/swWake"
+                    style="@style/SwitchRow"
+                    android:layout_marginTop="10dp"
+                    android:text="Listen for my wake word" />
+
+                <TextView
+                    style="@style/Label"
+                    android:text="WAKE WORD" />
+
+                <EditText
+                    android:id="@+id/edtWakeName"
+                    style="@style/Field"
+                    android:hint="Hey Voxy"
+                    android:imeOptions="actionDone"
+                    android:inputType="textCapWords"
+                    android:maxLength="40" />
+
+                <TextView
+                    style="@style/Body"
+                    android:layout_marginTop="6dp"
+                    android:text="Tip: start with “Hey” and use a name that doesn’t sound like everyday words (Hey Voxy, Hey Spidey)." />
+
+                <Button
+                    android:id="@+id/btnWakeTest"
+                    style="@style/ButtonTonal"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="12dp"
+                    android:text="Test it (20 seconds)" />
+            </LinearLayout>
+
             <!-- ===== Speech engine ===== -->
             <LinearLayout style="@style/Card">
 

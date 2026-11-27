@@ -94,8 +94,7 @@ The public website is a separate repo: `D:\Projects\speaker-website` (GitHub Pag
 - Voice notes (`Notes.kt`, `NotesActivity`, `NoteTileService`): a tapped dictation that STARTS with "take a note" (or
   similar, `NoteCommands.noteStart`) becomes a note: with `DictationEngine.noteCommand` on (bubble only), the first
   phrase's live words are held back while `NoteCommands.mayStartNote` says they could still be the command, then the
-  engine switches to `noteMode` and calls `Listener.onNoteCommand(rest)`. No wake word (tried and removed: battery,
-  reliability). `BubbleService.startNote()` / `ACTION_NOTE` also starts
+  engine switches to `noteMode` and calls `Listener.onNoteCommand(rest)`. `BubbleService.startNote()` / `ACTION_NOTE` also starts
   `DictationEngine.startNote()` (`noteMode`: words go to `onDraft`, never typed). `BubbleService` collects them, shows a
   note card beside the bubble, and ends the note on `NoteCommands` ("save it", "save the note", "cancel the note",
   "forget it", a lone "cancel"; only at the END of a finished phrase), Save/Cancel (card, notification, Note tile,
@@ -103,8 +102,17 @@ The public website is a separate repo: `D:\Projects\speaker-website` (GitHub Pag
   `NoteStore` = JSON file in filesDir (not backed up). `NoteCleaner` sends the text to the user's LLM via
   `Transcriber.note()` (Title + clean body); failures stay `PENDING` and retry when Notes opens; original words kept.
   Starting from the tile when the service isn't running opens `NotesActivity` with `EXTRA_TAKE_NOTE` (mic FGS must
-  start from the foreground). Phase 2 (planned, not built): a custom wake word ("Hey Voxy") via on-device
-  sherpa-onnx keyword spotting.
+  start from the foreground).
+- Wake word (`WakeWord.kt`: `WakePhrase` + `WakeListener`; `BubbleService.updateWake`): off by default
+  (`Prefs.wakeEnabled`, `Prefs.wakeName`, default "Hey Voxy"). Listens ONLY while the bubble is on screen, the screen
+  is on and unlocked, and nothing else records (no dictation, note, AI processing, or the app's own dictation:
+  `DictationEngine.micHook` / `BubbleService.holdWake`). It runs the phone's ON-DEVICE `SpeechRecognizer` on its own
+  `MicPipe` (Android 13+ audio source, segmented session; no beeps, nothing leaves the phone) and fuzzy-matches the
+  transcript (`WakePhrase.find`: "hey" ~ hi/a/okay, name by rough sound-alike + edit distance, so "hey foxy/boxy/proxy"
+  count). On a match it frees the mic, vibrates (no beep), and calls `DictationEngine.startWith(rest)`: like a bubble
+  tap with the words said after the wake word as the first phrase ("Hey Voxy, take a note…" = note). Logs: `Speaker.wake`.
+  History: a sherpa-onnx keyword spotter (25 Nov, 18 MB native lib) never detected the wake word on the user's phone
+  and was dropped; don't bring it back.
 - Characters (`Characters.kt`): `CharacterBubble` is the bubble API (mode/speaking/faceLeft/nudge/wake) that
   BubbleService uses. `BoyView` = free "Classic" code-drawn guy. `MayaView` = premium "Maya" (Rs 299/month planned),
   drawn from the user's own licensed artwork. ONE drawing per state (`res/drawable-nodpi/maya_{idle,listen,think}.png`),

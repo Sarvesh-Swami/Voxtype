@@ -100,6 +100,12 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
      * While the first phrase could still be that command, its words are held back (not typed) until it's clear.
      */
     var noteCommand = false
+
+    /**
+     * Called with true right before a session opens the microphone (the wake-word listener lets go of it first),
+     * and with false if the session then failed to start. Main thread.
+     */
+    var micHook: ((Boolean) -> Unit)? = null
     private var firstPhrasePending = false
     private var heldPartial = ""
     private val aiSeq = java.util.concurrent.atomic.AtomicInteger(0)
@@ -219,6 +225,17 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
         start()
     }
 
+    /**
+     * Starts a session as if the bubble was tapped, with [words] (said right after the wake word) as its first
+     * phrase: "take a note …" makes it a voice note, anything else is typed (or drafted) like dictation.
+     */
+    fun startWith(words: String) {
+        Log.i(tag, "startWith(${words.length} chars) in state=$state")
+        if (state != State.IDLE) return
+        start()
+        if (state == State.RECORDING && words.isNotBlank()) emitFinal(words, "words after the wake word")
+    }
+
     /** Stops an active session (e.g. the text field lost focus). No-op otherwise. */
     fun stopIfActive(reason: String) {
         if (state == State.RECORDING) stop(reason) else Log.d(tag, "stopIfActive($reason) ignored in state=$state")
@@ -291,6 +308,7 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
         if (noteMode) Log.i(tag, "VOICE NOTE: nothing is typed; the words build a note that ends with \"save it\" or \"cancel the note\"")
         else if (draftMode) Log.i(tag, "AI rewrite ON: nothing is typed while you speak; the words go to the draft card " +
             "and the whole text is rewritten in one call when you tap Send")
+        micHook?.invoke(true)
         try {
             if (provider == SttProvider.BUILTIN) {
                 builtinActive = true
@@ -310,6 +328,7 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
             Log.e(tag, "SESSION $session could not start", e)
             builtinActive = false
             setState(State.IDLE)
+            micHook?.invoke(false)
             listener.onError("Could not start: ${e.message}")
         }
     }

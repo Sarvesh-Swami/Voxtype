@@ -43,6 +43,9 @@ class BubbleService : Service(), DictationEngine.Listener {
         const val ACTION_NOTE = "app.speaker.dictate.NOTE"
         const val ACTION_NOTE_SAVE = "app.speaker.dictate.NOTE_SAVE"
         const val ACTION_NOTE_CANCEL = "app.speaker.dictate.NOTE_CANCEL"
+        /** Listen for the wake word for a short while and only report what's heard (the app's Test button). */
+        const val ACTION_WAKE_TEST = "app.speaker.dictate.WAKE_TEST"
+        private const val WAKE_TEST_MS = 20_000L
         /** Voice note ends by itself after this much silence (saved if it has words), or at this length. */
         private const val NOTE_SILENCE_MS = 45_000L
         private const val NOTE_MAX_MS = 15 * 60_000L
@@ -72,6 +75,17 @@ class BubbleService : Service(), DictationEngine.Listener {
         /** A voice note is being recorded. */
         @Volatile var noteActive = false
             private set
+        /** The wake-word listener has the microphone right now. */
+        @Volatile var wakeListening = false
+            private set
+
+        private var instance: BubbleService? = null
+
+        /**
+         * The main screen's own dictation needs the microphone: pause the wake word ([hold] = true) until it's
+         * done. Main thread; returns after the microphone is free.
+         */
+        fun holdWake(hold: Boolean) { instance?.setWakeHold(hold) }
     }
 
     private lateinit var engine: DictationEngine
@@ -96,6 +110,9 @@ class BubbleService : Service(), DictationEngine.Listener {
         engine = DictationEngine(this, this, "bubble")
         // Starting a dictation with "take a note" saves it to Notes instead of typing it.
         engine.noteCommand = true
+        instance = this
+        // The wake-word listener gives the microphone to every dictation or note, and takes it back after.
+        engine.micHook = { opening -> if (opening) stopWake("a dictation or note is opening the microphone") else updateWake() }
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         createChannel()
         if (prefs.islandMedia) startMediaSession()
@@ -123,6 +140,10 @@ class BubbleService : Service(), DictationEngine.Listener {
         }
         TypeAccessibilityService.editorFocusListener = focusListener
         MicTileService.requestUpdate(this)
+        registerReceiver(screenReceiver, android.content.IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_USER_PRESENT)
+        })
+        updateWake()
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -157,6 +178,7 @@ class BubbleService : Service(), DictationEngine.Listener {
             ACTION_NOTE -> startNoteSession("intent")
             ACTION_NOTE_SAVE -> endNote(save = true, why = "Save from the notification or tile")
             ACTION_NOTE_CANCEL -> endNote(save = false, why = "Cancel from the notification")
+            ACTION_WAKE_TEST -> startWakeTest()
         }
         return START_NOT_STICKY
     }
@@ -171,6 +193,11 @@ class BubbleService : Service(), DictationEngine.Listener {
         }
         mainHandler.removeCallbacks(noteWatch)
         hideNoteCard()
+        runCatching { unregisterReceiver(screenReceiver) }
+        mainHandler.removeCallbacks(wakeRetry)
+        wake?.stop("service stopped"); wake = null
+        wakeListening = false
+        if (instance === this) instance = null
         if (TypeAccessibilityService.editorFocusListener === focusListener) TypeAccessibilityService.editorFocusListener = null
         mainHandler.removeCallbacks(stopOnBlur)
         isRunning = false
@@ -261,16 +288,143 @@ class BubbleService : Service(), DictationEngine.Listener {
         getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification())
         MicTileService.requestUpdate(this)
         if (state == DictationEngine.State.IDLE) mainHandler.post { swapCharacterIfIdle() }
+        updateWake()
     }
 
     private fun applySettings() {
-        log("Applying settings: showBubble=${prefs.showBubble} islandMedia=${prefs.islandMedia}")
+        log("Applying settings: showBubble=${prefs.showBubble} islandMedia=${prefs.islandMedia} " +
+            "wake=${prefs.wakeEnabled} (\"${prefs.wakeName}\")")
         swapCharacterIfIdle()
         if (prefs.showBubble && bubble == null && Settings.canDrawOverlays(this)) addBubble()
         if (!prefs.showBubble) removeBubble()
         if (prefs.islandMedia && session == null) startMediaSession()
         if (!prefs.islandMedia) stopMediaSession()
+        wakeUnavailable = null // settings changed: worth another try
+        updateWake()
         getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification())
+    }
+
+    // ---- Wake word ----
+    // While the bubble is on screen (and the screen is on) and nothing else is recording, WakeListener listens with
+    // the phone's on-device recognizer for the user's wake word. Hearing it works like tapping the bubble, with the
+    // words said after it as the first phrase: "Hey Voxy, take a note…" becomes a note. Every session takes the
+    // microphone from the listener first (engine.micHook) and gives it back when it ends (onStateChanged).
+
+    private var wake: WakeListener? = null
+    private var wakeHeld = false
+    private var wakeTestUntil = 0L
+    private var wakeFailures = 0
+    /** Why the wake word can't work on this phone (don't keep retrying); cleared when settings change. */
+    private var wakeUnavailable: String? = null
+    private val wakeRetry = Runnable { updateWake() }
+
+    private val screenReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: Intent?) {
+            log("Screen: ${i?.action?.substringAfterLast('.')}")
+            updateWake()
+        }
+    }
+
+    private fun screenOn() = getSystemService(android.os.PowerManager::class.java)?.isInteractive != false
+    private fun locked() = getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true
+
+    private fun setWakeHold(hold: Boolean) {
+        if (wakeHeld == hold) return
+        wakeHeld = hold
+        log("Wake word ${if (hold) "held: the app's own dictation needs the microphone" else "released by the app"}")
+        updateWake()
+    }
+
+    /** Starts or stops the wake-word listener to match the settings and what's happening right now. */
+    private fun updateWake() {
+        if (!::engine.isInitialized) return
+        val testing = android.os.SystemClock.elapsedRealtime() < wakeTestUntil
+        val micOk = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val why = when {
+            !isRunning -> "service stopping"
+            !prefs.wakeEnabled && !testing -> "turned off"
+            !micOk -> "no microphone permission"
+            wakeUnavailable != null -> "unavailable: $wakeUnavailable"
+            bubble == null && !testing -> "the bubble isn't on screen"
+            !screenOn() && !testing -> "screen off"
+            locked() && !testing -> "phone locked (the bubble isn't on screen)"
+            wakeHeld -> "the app's own dictation is using the microphone"
+            noteSession -> "a note is running"
+            processing -> "processing with AI"
+            engine.state != DictationEngine.State.IDLE -> "a dictation is running"
+            else -> null
+        }
+        if (why != null) { stopWake(why); return }
+        val listener = wake ?: WakeListener(this, wakeEvents).also { wake = it }
+        listener.start(prefs.wakeName)
+        if (listener.isRunning && !wakeListening) {
+            wakeListening = true
+            log("Wake word: listening for \"${prefs.wakeName}\"${if (testing) " (test)" else ""}")
+            getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification())
+        }
+    }
+
+    private fun stopWake(why: String) {
+        mainHandler.removeCallbacks(wakeRetry)
+        val l = wake
+        if (l != null && l.isRunning) {
+            log("Wake word paused ($why)")
+            l.stop(why)
+        }
+        if (wakeListening) {
+            wakeListening = false
+            getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification())
+        }
+    }
+
+    private val wakeEvents = object : WakeListener.Events {
+        override fun onWake(rest: String) {
+            wakeListening = false
+            wakeFailures = 0
+            val testing = android.os.SystemClock.elapsedRealtime() < wakeTestUntil
+            cue(NoteCue.WAKE)
+            bubble?.wake()
+            if (testing) {
+                log("Wake word test: heard it")
+                toast("✓ Heard “${prefs.wakeName}”")
+                mainHandler.post { updateWake() }
+                return
+            }
+            log("Wake word heard: starting dictation (${rest.length} chars said after it)")
+            if (engine.state != DictationEngine.State.IDLE || noteSession || processing) { updateWake(); return }
+            engine.startWith(rest)
+            if (engine.state == DictationEngine.State.IDLE) updateWake() // couldn't start: listen again
+        }
+
+        override fun onPhrase(text: String, matched: Boolean) {
+            if (!matched && android.os.SystemClock.elapsedRealtime() < wakeTestUntil) toast("Heard “${text.take(60)}”, not the wake word")
+        }
+
+        override fun onWakeError(message: String, fatal: Boolean) {
+            wakeListening = false
+            getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification())
+            if (fatal) {
+                wakeUnavailable = message
+                log("Wake word unavailable: $message")
+                toast("Wake word can't listen: $message")
+                return
+            }
+            wakeFailures++
+            log("Wake word listener failed ($message), attempt $wakeFailures; retrying")
+            // Usually another app has the microphone (a call, a recording): try again shortly.
+            mainHandler.removeCallbacks(wakeRetry)
+            mainHandler.postDelayed(wakeRetry, if (wakeFailures < 5) 3_000L else 15_000L)
+        }
+    }
+
+    private fun startWakeTest() {
+        wakeUnavailable = null
+        wakeTestUntil = android.os.SystemClock.elapsedRealtime() + WAKE_TEST_MS
+        log("Wake word test for ${WAKE_TEST_MS / 1000} s")
+        updateWake()
+        if (wakeListening) toast("Say “${prefs.wakeName}”…")
+        else toast("Can't listen right now (a dictation or note is running, or the microphone isn't allowed)")
+        mainHandler.postDelayed({ updateWake() }, WAKE_TEST_MS + 100)
     }
 
     /** Shows the character chosen in the app, once nothing is in progress (no session, note, AI work or draft). */
@@ -292,6 +446,7 @@ class BubbleService : Service(), DictationEngine.Listener {
         hideMenu()
         bubble?.let { runCatching { wm.removeView(it) }.onFailure { e -> log("removeView failed: $e") } }
         bubble = null
+        updateWake() // the wake word only listens while the bubble is on screen
     }
 
     // ---- Island / media controls ----
@@ -551,6 +706,7 @@ class BubbleService : Service(), DictationEngine.Listener {
 
     /** Bubble look, card, notification and island after processing/draft changes. */
     private fun statusChanged() {
+        updateWake() // pauses while processing with AI
         renderBubble()
         updateCard()
         updateMediaState()
@@ -915,14 +1071,14 @@ class BubbleService : Service(), DictationEngine.Listener {
         }
     }
 
-    private enum class NoteCue { START, SAVED, CANCEL }
+    private enum class NoteCue { WAKE, START, SAVED, CANCEL }
 
     /** A short beep and vibration, so the user knows what happened with the screen off or locked. */
     private fun cue(kind: NoteCue) {
-        runCatching {
+        if (kind != NoteCue.WAKE) runCatching { // no sound for WAKE: the microphone opens right away
             val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 80)
             val (tone, ms) = when (kind) {
-                NoteCue.START -> android.media.ToneGenerator.TONE_PROP_BEEP to 150
+                NoteCue.WAKE, NoteCue.START -> android.media.ToneGenerator.TONE_PROP_BEEP to 150
                 NoteCue.SAVED -> android.media.ToneGenerator.TONE_PROP_ACK to 300
                 NoteCue.CANCEL -> android.media.ToneGenerator.TONE_PROP_NACK to 300
             }
@@ -936,6 +1092,7 @@ class BubbleService : Service(), DictationEngine.Listener {
                 @Suppress("DEPRECATION") getSystemService(android.os.Vibrator::class.java)
             }
             val effect = when (kind) {
+                NoteCue.WAKE -> android.os.VibrationEffect.createOneShot(30, android.os.VibrationEffect.DEFAULT_AMPLITUDE)
                 NoteCue.START -> android.os.VibrationEffect.createOneShot(40, android.os.VibrationEffect.DEFAULT_AMPLITUDE)
                 NoteCue.SAVED -> android.os.VibrationEffect.createWaveform(longArrayOf(0, 40, 90, 40), -1)
                 NoteCue.CANCEL -> android.os.VibrationEffect.createOneShot(160, android.os.VibrationEffect.DEFAULT_AMPLITUDE)
@@ -1241,6 +1398,7 @@ class BubbleService : Service(), DictationEngine.Listener {
         bubble = view
         params = lp
         renderBubble()
+        updateWake()
     }
 
     private fun renderBubble() {
@@ -1408,7 +1566,8 @@ class BubbleService : Service(), DictationEngine.Listener {
         }
         val note = PendingIntent.getService(this, 3, Intent(this, BubbleService::class.java).setAction(ACTION_NOTE), flags)
         val (text, action) = when (currentState) {
-            DictationEngine.State.IDLE -> "Ready. Tap the bubble or Dictate" to "🎤 Dictate"
+            DictationEngine.State.IDLE -> (if (wakeListening) "Say “${prefs.wakeName}” or tap the bubble"
+                else "Ready. Tap the bubble or Dictate") to "🎤 Dictate"
             DictationEngine.State.RECORDING -> "Listening continuously. Tap Stop when done" to "⏹ Stop"
             DictationEngine.State.WORKING -> "Finishing last phrase…" to "…"
         }

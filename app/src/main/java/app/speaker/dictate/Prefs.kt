@@ -113,6 +113,16 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("show_bubble", true)
         set(v) = sp.edit().putBoolean("show_bubble", v).apply()
 
+    /** Wake word: listen on the phone for [wakeName] while the bubble is on screen (off until the user opts in). */
+    var wakeEnabled: Boolean
+        get() = sp.getBoolean("wake_enabled", false)
+        set(v) = sp.edit().putBoolean("wake_enabled", v).apply()
+
+    /** The wake word the user chose, e.g. "Hey Voxy". */
+    var wakeName: String
+        get() = str("wake_name", WakePhrase.DEFAULT_NAME).ifBlank { WakePhrase.DEFAULT_NAME }
+        set(v) = sp.edit().putString("wake_name", v.trim()).apply()
+
     /** The floating character (a [Characters] id): "classic" (free) or "maya" (premium). */
     var character: String
         get() = str("character", Characters.CLASSIC.id)

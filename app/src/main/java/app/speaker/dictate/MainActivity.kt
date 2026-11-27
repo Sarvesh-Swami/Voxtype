@@ -75,6 +75,8 @@ class MainActivity : Activity(), DictationEngine.Listener {
         applySystemBarPadding()
         prefs = Prefs(this)
         engine = DictationEngine(this, this, "app")
+        // The bubble may be listening for the wake word: borrow the microphone while this screen dictates.
+        engine.micHook = { opening -> BubbleService.holdWake(opening) }
 
         btnTry = findViewById(R.id.btnTry)
         txtTryStatus = findViewById(R.id.txtTryStatus)
@@ -138,6 +140,7 @@ class MainActivity : Activity(), DictationEngine.Listener {
         wireActions()
         applyFlavor()
         setupNotes()
+        setupWake()
         setupCharacters()
     }
 
@@ -243,6 +246,99 @@ class MainActivity : Activity(), DictationEngine.Listener {
             setOnCheckedChangeListener { _, on -> prefs.noteCleanup = on; ui("Notes AI cleanup ${if (on) "on" else "off"}") }
         }
         refreshNotesCount()
+    }
+
+    /** Wake word card: on/off (with a clear explanation first), the phrase, and a 20-second test. */
+    private fun setupWake() {
+        val sw = findViewById<Switch>(R.id.swWake)
+        val name = findViewById<EditText>(R.id.edtWakeName)
+        name.setText(prefs.wakeName)
+        sw.isChecked = prefs.wakeEnabled
+
+        fun saveName(): Boolean {
+            val typed = WakePhrase.display(name.text.toString())
+            if (typed.isEmpty()) {
+                toast("Type a wake word, e.g. Hey Voxy")
+                name.setText(prefs.wakeName)
+                return false
+            }
+            if (WakePhrase.words(typed).size == 1 && typed.length < 6) toast("Short wake words trigger by mistake more often. Try adding “Hey”")
+            if (typed != prefs.wakeName) {
+                prefs.wakeName = typed
+                ui("Wake word set to \"$typed\"")
+                BubbleService.refresh(this)
+            }
+            if (name.text.toString() != typed) name.setText(typed)
+            return true
+        }
+        name.setOnEditorActionListener { v, _, _ -> saveName(); v.clearFocus(); false }
+        name.setOnFocusChangeListener { _, focused -> if (!focused) saveName() }
+
+        sw.setOnCheckedChangeListener { _, on ->
+            if (on == prefs.wakeEnabled) return@setOnCheckedChangeListener
+            if (!on) {
+                prefs.wakeEnabled = false
+                ui("Wake word OFF")
+                BubbleService.refresh(this)
+                refreshWakeState()
+                return@setOnCheckedChangeListener
+            }
+            if (!WakeListener.supported(this)) {
+                toast("This phone can't listen for a wake word (needs Android 13+ with on-device speech recognition)")
+                sw.isChecked = false
+                return@setOnCheckedChangeListener
+            }
+            if (!saveName()) { sw.isChecked = false; return@setOnCheckedChangeListener }
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Listen for “${prefs.wakeName}”?")
+                .setMessage(
+                    "While the floating bubble is on screen, VoxType keeps the microphone on and listens for your wake word. " +
+                        "Say it, and VoxType starts dictating as if you tapped the bubble (“${prefs.wakeName}, take a note” starts a note).\n\n" +
+                        "• Your phone's own offline speech recognition listens. Nothing is recorded, stored or sent until you say the wake word.\n" +
+                        "• It stops while the bubble is hidden or the screen is off, and while you dictate.\n" +
+                        "• Android shows the microphone indicator while it listens.\n" +
+                        "• It uses extra battery while the bubble is on screen.\n\n" +
+                        "Turn it off here any time."
+                )
+                .setPositiveButton("Turn on") { _, _ ->
+                    if (!hasMic()) { toast("Allow the microphone first"); requestPerms(); sw.isChecked = false; return@setPositiveButton }
+                    prefs.wakeEnabled = true
+                    ui("Wake word ON (\"${prefs.wakeName}\")")
+                    if (BubbleService.isRunning) BubbleService.refresh(this) else {
+                        saveSettings()
+                        startForegroundService(Intent(this, BubbleService::class.java))
+                    }
+                    toast(if (prefs.showBubble) "Say “${prefs.wakeName}” while the bubble is on screen"
+                        else "Turn on the floating bubble too: the wake word only listens while it's on screen")
+                    sw.postDelayed({ refreshStatus(); refreshWakeState() }, 800)
+                }
+                .setNegativeButton("Cancel") { _, _ -> sw.isChecked = false }
+                .setOnCancelListener { sw.isChecked = false }
+                .show()
+        }
+
+        findViewById<Button>(R.id.btnWakeTest).setOnClickListener {
+            ui("Tap: Test wake word")
+            if (!hasMic()) { toast("Allow the microphone first"); requestPerms(); return@setOnClickListener }
+            if (!WakeListener.supported(this)) { toast("This phone can't listen for a wake word (needs Android 13+ with on-device speech recognition)"); return@setOnClickListener }
+            if (!saveName()) return@setOnClickListener
+            val intent = Intent(this, BubbleService::class.java).setAction(BubbleService.ACTION_WAKE_TEST)
+            if (BubbleService.isRunning) startService(intent) else { saveSettings(); startForegroundService(intent) }
+            it.postDelayed({ refreshStatus(); refreshWakeState() }, 800)
+        }
+        refreshWakeState()
+    }
+
+    private fun refreshWakeState() {
+        val label = findViewById<TextView>(R.id.txtWakeState)
+        val (text, color) = when {
+            !prefs.wakeEnabled -> "Off" to R.color.text_secondary
+            BubbleService.wakeListening -> "● Listening" to R.color.success
+            !BubbleService.isRunning || !prefs.showBubble -> "Start the bubble" to R.color.warning
+            else -> "Paused" to R.color.text_secondary
+        }
+        label.text = text
+        label.setTextColor(getColor(color))
     }
 
     private fun refreshNotesCount() {
@@ -356,6 +452,7 @@ class MainActivity : Activity(), DictationEngine.Listener {
         refreshPromptLabel()
         refreshStatus()
         refreshNotesCount()
+        refreshWakeState()
         if (BuildConfig.DEV_TOOLS) Updater.check(this) { info ->
             if (info != null && info.versionCode > BuildConfig.VERSION_CODE) {
                 btnUpdate.text = "Update to v${info.versionName}"
@@ -392,6 +489,7 @@ class MainActivity : Activity(), DictationEngine.Listener {
         ui("Activity onDestroy (isFinishing=$isFinishing, in-app dictation state=${engine.state}); releasing in-app engine")
         micPulse?.cancel()
         engine.release()
+        BubbleService.holdWake(false)
         super.onDestroy()
     }
 
@@ -991,6 +1089,8 @@ class MainActivity : Activity(), DictationEngine.Listener {
                     "• AI rewrite (optional): when you tap Send, your transcribed text and your prompt go to the AI " +
                     "provider you chose. If \"Keep recent dictations\" is on, your last 50 dictations and their AI versions are kept on " +
                     "this phone only (never sent or backed up) until you clear them.\n" +
+                    "• Wake word (optional, off by default): while the bubble is on screen, the microphone listens for your " +
+                    "wake word with your phone's own offline speech recognition. That audio is never stored or sent.\n" +
                     "• Notes: kept on this phone only (never backed up) until you delete them. If AI cleanup is on, " +
                     "the note's text is sent to the AI provider you chose to fix grammar and rephrase it.\n" +
                     "• API keys and settings stay on this phone (not backed up) and go only to that provider.\n" +
@@ -1064,6 +1164,7 @@ class MainActivity : Activity(), DictationEngine.Listener {
     private var resultBase = ""
 
     override fun onStateChanged(state: DictationEngine.State) {
+        if (state == DictationEngine.State.IDLE) BubbleService.holdWake(false)
         if (state == DictationEngine.State.RECORDING) {
             resultBase = txtResult.text.toString().let { if (it.isNotEmpty() && !it.last().isWhitespace()) "$it " else it }
             draftStart = if (engine.draftMode) resultBase.length else -1
