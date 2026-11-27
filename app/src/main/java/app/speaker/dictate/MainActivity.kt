@@ -147,6 +147,8 @@ class MainActivity : Activity(), DictationEngine.Listener {
      * are unlocked for everyone ([Characters.PREMIUM_UNLOCKED_FOR_TESTING]).
      */
     private fun setupCharacters() {
+        // Only one character to pick (premium ones hidden until launch): no card.
+        if (Characters.ALL.size < 2) { findViewById<View>(R.id.cardCharacters).visibility = View.GONE; return }
         val row = findViewById<LinearLayout>(R.id.rowCharacters)
         val state = findViewById<TextView>(R.id.txtCharacter)
         row.removeAllViews()

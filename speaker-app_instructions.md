@@ -53,7 +53,7 @@ The public website is a separate repo: `D:\Projects\speaker-website` (GitHub Pag
   `dev-local/dev.properties` for each APK handed over. Don't rename the service classes (an enabled
   accessibility service is tracked by class name).
 - Ship: raise `devVersionCode`, `gradlew assembleDebug`, copy `app/build/outputs/apk/debug/app-debug.apk` to
-  `dist/VoxType-<versionName>-debug.apk` (`dist/` is git-ignored). `dev-local/tools/log-server.mjs` reads
+  `dist/Speaker-<versionName>-debug.apk` (the name `log-server.mjs` serves; `dist/` is git-ignored). `dev-local/tools/log-server.mjs` reads
   `devVersionCode` (else the shared versionCode) and serves `/update/latest.json` + `/update/apk`; the user taps
   **Update** in the app.
 - A Play-installed copy is signed by Google's key, so it can't replace the sideloaded dev app (or vice versa)
@@ -120,7 +120,10 @@ The public website is a separate repo: `D:\Projects\speaker-website` (GitHub Pag
   the current pose, so stopping doesn't flash the thinking drawing. The poses were generated in Canva from the user's sheet; full-size originals are in the user's
   Canva accounts (see `README-character-art.txt` there). Drop full-size downloads (01-idle.png ... 05-typing2.png)
   into that folder and re-run the script to replace the placeholder-quality previews. `Prefs.character`; the Characters
-  card in MainActivity; BubbleService swaps the bubble when idle. `Characters.PREMIUM_UNLOCKED_FOR_TESTING = true`:
+  card in MainActivity; BubbleService swaps the bubble when idle. **Maya is hidden until launch:**
+  `Characters.PREMIUM_VISIBLE = false` drops premium characters from `Characters.ALL`, so `byId` maps a saved "maya"
+  to Classic and the Characters card is hidden (fewer than 2 characters). Code and art stay; flip it to true to launch.
+  `Characters.PREMIUM_UNLOCKED_FOR_TESTING = true`:
   before selling, replace with a Google Play Billing subscription check + Restore purchase, and hide prices in builds
   where it can't be bought (website APK).
 - `BubbleService`: microphone-type foreground service; overlay bubble, notification, optional MediaSession for

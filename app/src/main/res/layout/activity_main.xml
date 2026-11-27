@@ -255,7 +255,9 @@
             </LinearLayout>
 
             <!-- ===== Characters (tiles are added in MainActivity.setupCharacters) ===== -->
-            <LinearLayout style="@style/Card">
+            <LinearLayout
+                android:id="@+id/cardCharacters"
+                style="@style/Card">
 
                 <LinearLayout style="@style/CardHeader">
 

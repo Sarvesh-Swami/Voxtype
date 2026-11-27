@@ -45,7 +45,14 @@ object Characters {
     val MAYA = Info("maya", "Maya", "Hand-drawn art: round glasses, vest and tie", premium = true, price = "₹299/month",
         widthDp = 72, heightDp = 128)
 
-    val ALL = listOf(CLASSIC, MAYA)
+    /**
+     * Premium characters are hidden until their launch: off = they don't appear in the app, and anyone who had picked
+     * one gets Classic (via [byId]). Their code stays. Set to true to show them again.
+     */
+    const val PREMIUM_VISIBLE = false
+
+    /** Characters shown in the app (premium ones only when [PREMIUM_VISIBLE]). */
+    val ALL = listOf(CLASSIC, MAYA).filter { !it.premium || PREMIUM_VISIBLE }
 
     fun byId(id: String?) = ALL.firstOrNull { it.id == id } ?: CLASSIC
 
