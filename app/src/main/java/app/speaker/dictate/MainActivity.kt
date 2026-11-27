@@ -412,7 +412,9 @@ class MainActivity : Activity(), DictationEngine.Listener {
                     "• Android calls this “notification access”. VoxType uses it only to find the reply button of " +
                     "recent message notifications (WhatsApp, Telegram, SMS…).\n" +
                     "• It keeps only the sender's name and that reply button, in memory, while the notification is " +
-                    "there. It never reads, stores or sends your messages.\n" +
+                    "there. It doesn't read, store or send your messages, with one exception you control: in roast mode " +
+                    "(off unless you say “roast mode on”), the latest WhatsApp message from someone on your roast list is " +
+                    "read and sent to your AI provider to write a comeback. It's never stored.\n" +
                     "• A reply is only sent when you say it and finish with “go ahead”, or while WhatsApp auto-reply is on " +
                     "(“I'm studying for 2 hours, auto-reply, go ahead”): then each person who messages you on WhatsApp " +
                     "(not groups) gets one automated reply, until it ends.\n\n" +
@@ -1249,7 +1251,9 @@ class MainActivity : Activity(), DictationEngine.Listener {
                     "• Replying to messages (optional, notification access): VoxType keeps only the sender's name and the " +
                     "reply button of recent message notifications, in memory. It never reads, stores or sends your messages; " +
                     "it sends a reply only when you say one and finish with “go ahead”, or one automated reply per person " +
-                    "while WhatsApp auto-reply is on.\n" +
+                    "while WhatsApp auto-reply is on. Roast mode (optional, off by default): while auto-reply is on, the " +
+                    "latest WhatsApp message from someone on your roast list is sent to your AI provider to write a " +
+                    "comeback that is sent to them; it's never stored.\n" +
                     "• Notes: kept on this phone only (never backed up) until you delete them. If AI cleanup is on, " +
                     "the note's text is sent to the AI provider you chose to fix grammar and rephrase it.\n" +
                     "• API keys and settings stay on this phone (not backed up) and go only to that provider.\n" +

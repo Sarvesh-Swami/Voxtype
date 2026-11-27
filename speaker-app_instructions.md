@@ -161,6 +161,13 @@ The public website is a separate repo: `D:\Projects\speaker-website` (GitHub Pag
   every message notification: WhatsApp only, groups skipped (EXTRA_IS_GROUP_CONVERSATION / conversation title), ONE
   reply per person per period, text = `AutoReply.message(reason)` in the user's voice. Ends at the time, on Stop, or
   "I'm back" / "stop auto reply" (AutoReplyOff) with a summary notification of who got it (names only). Max 12 h.
+  Roast mode (`Prefs.roastMode`, off by default, voice: "roast mode on/off"; `Prefs.roastList` via "add/remove X
+  to/from the roast list", "clear/show the roast list"): while auto-reply is on, a person ON THE ROAST LIST who sends a
+  NEW message after the polite reply gets an AI comeback (`Transcriber.roast`, only their latest message is sent;
+  `AutoReply.FALLBACK_ROASTS` if the AI fails), at most one per `ROAST_GAP_MS` (2 min). "New" = the latest MessagingStyle
+  message with a sender (no sender = the phone's owner, e.g. our own reply) newer than `autoReplyState.seen`. Name
+  match: `AutoReply.onRoastList` (whole name or one of its words). The prompt bans slurs, threats, sexual content and
+  jokes about protected traits/looks/family/death.
 - Wake-session card (`showNoteCard`): an EditText like the AI draft card; tap to type (`startNoteEditing`, the overlay
   becomes focusable), spoken words keep being appended (`appendNoteWords`), typing syncs into `noteText`; ▶ Go ahead
   runs the card's text; the 6 s / 45 s silence stops wait while the user is editing. While undecided, the balloon previews a rule match ("⏰ Alarm

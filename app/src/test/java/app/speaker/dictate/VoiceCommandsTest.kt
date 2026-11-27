@@ -199,6 +199,37 @@ class VoiceCommandsTest {
         assertEquals(0, VoiceCommands.durationSeconds("for a while"))
     }
 
+    @Test fun roastCommands() {
+        assertEquals(VoiceAction.RoastMode(true), VoiceCommands.rules("roast mode on"))
+        assertEquals(VoiceAction.RoastMode(true), VoiceCommands.rules("turn on roast mode"))
+        assertEquals(VoiceAction.RoastMode(false), VoiceCommands.rules("Roast mode off."))
+        assertEquals(VoiceAction.RoastMode(false), VoiceCommands.rules("turn off the roast mode"))
+        assertEquals(VoiceAction.RoastListAdd(listOf("Rahul", "Anshu")), VoiceCommands.rules("add Rahul and Anshu to the roast list"))
+        assertEquals(VoiceAction.RoastListAdd(listOf("Rahul Sharma", "Priya", "Sam")), VoiceCommands.rules("put rahul sharma, priya and sam on my roast list"))
+        assertEquals(VoiceAction.RoastListRemove(listOf("Rahul")), VoiceCommands.rules("remove Rahul from the roast list"))
+        assertEquals(VoiceAction.RoastListClear, VoiceCommands.rules("clear the roast list"))
+        assertEquals(VoiceAction.RoastListShow, VoiceCommands.rules("who's on the roast list"))
+        // Not a calendar event, not a WhatsApp message
+        assertTrue(VoiceCommands.rules("add Anshu to the roast list") is VoiceAction.RoastListAdd)
+    }
+
+    @Test fun aiRoastCommands() {
+        assertEquals(VoiceAction.RoastMode(true), VoiceCommands.parseAi("""{"action":"roast_mode","on":true}"""))
+        assertEquals(VoiceAction.RoastListAdd(listOf("Rahul", "Anshu")), VoiceCommands.parseAi("""{"action":"roast_list_add","names":["Rahul","Anshu"]}"""))
+        assertTrue(VoiceCommands.parseAi("""{"action":"roast_list_add","names":[]}""") is VoiceAction.Unknown)
+    }
+
+    @Test fun roastListMatchesWhatsAppNames() {
+        val list = listOf("Rahul", "Anshu Sehar")
+        assertTrue(AutoReply.onRoastList(list, "Rahul"))
+        assertTrue(AutoReply.onRoastList(list, "Rahul Sharma"))   // first name on the list
+        assertTrue(AutoReply.onRoastList(list, "anshu sehar"))
+        assertTrue(!AutoReply.onRoastList(list, "Rahulkumar"))     // not a word match
+        assertTrue(!AutoReply.onRoastList(list, "Mom"))
+        assertTrue(!AutoReply.onRoastList(emptyList(), "Rahul"))
+        assertTrue(AutoReply.FALLBACK_ROASTS.all { it.length in 10..200 })
+    }
+
     @Test fun freeFormIsLeftToTheAi() {
         assertNull(VoiceCommands.rules("remind me to buy milk when I get home"))
         assertNull(VoiceCommands.rules("what's the weather like"))

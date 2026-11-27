@@ -52,6 +52,7 @@ object AutoReply {
         prefs.autoReplyUntil = until
         prefs.autoReplyOpenEnded = minutes == null
         prefs.autoReplied = emptyList()
+        prefs.autoReplyState = "{}"
         Log.i(TAG, "Auto-reply ON (${if (minutes == null) "until stopped" else "$minutes min"}), reason ${spoken(reason)}")
         showStatus(ctx)
         scheduleEnd(ctx, until)
@@ -66,6 +67,7 @@ object AutoReply {
         val reason = prefs.autoReplyReason
         prefs.autoReplyUntil = 0L
         prefs.autoReplied = emptyList()
+        prefs.autoReplyState = "{}"
         Log.i(TAG, "Auto-reply OFF ($why): replied to ${names.size} people")
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.cancel(STATUS_ID)
@@ -97,20 +99,102 @@ object AutoReply {
      * A message notification arrived (from [ReplyListener]): reply once per person while it's on. WhatsApp only, never
      * groups. Returns true if a reply was sent.
      */
-    fun onMessage(ctx: Context, chat: ReplyListener.Chat, isGroup: Boolean): Boolean {
+    fun onMessage(ctx: Context, chat: ReplyListener.Chat, isGroup: Boolean, extras: android.os.Bundle? = null, postTime: Long = 0L): Boolean {
         endIfExpired(ctx)
         if (!isOn(ctx) || chat.app !in WHATSAPP || isGroup) return false
         val prefs = Prefs(ctx)
         val key = chat.name.trim().lowercase(Locale.ROOT)
         val done = prefs.autoReplied
-        if (done.any { it.lowercase(Locale.ROOT) == key }) return false // one reply per person
-        val sent = ReplyListener.send(ctx, chat, message(prefs.autoReplyReason))
-        if (sent) {
-            prefs.autoReplied = done + chat.name.trim()
-            Log.i(TAG, "Auto-replied to a WhatsApp chat (${prefs.autoReplied.size} so far)")
-            showStatus(ctx)
+        val state = org.json.JSONObject(prefs.autoReplyState)
+        if (done.none { it.lowercase(Locale.ROOT) == key }) {
+            // First message from this person: the polite reply.
+            val sent = ReplyListener.send(ctx, chat, message(prefs.autoReplyReason))
+            if (sent) {
+                prefs.autoReplied = done + chat.name.trim()
+                // Remember their latest message, so WhatsApp re-posting the notification (with our reply) isn't "new".
+                state.put(key, org.json.JSONObject().put("seen", latestIncoming(extras, postTime)?.time ?: postTime).put("roasted", 0L))
+                prefs.autoReplyState = state.toString()
+                Log.i(TAG, "Auto-replied to a WhatsApp chat (${prefs.autoReplied.size} so far)")
+                showStatus(ctx)
+            }
+            return sent
         }
-        return sent
+        // They keep messaging. Only people on the roast list, only in roast mode, get a comeback.
+        if (!prefs.roastMode || !onRoastList(prefs.roastList, chat.name)) return false
+        val incoming = latestIncoming(extras, postTime) ?: return false
+        val st = state.optJSONObject(key) ?: org.json.JSONObject().put("seen", 0L).put("roasted", 0L)
+        if (incoming.time <= st.optLong("seen")) return false // not a new message (e.g. our own reply showing up)
+        st.put("seen", incoming.time)
+        val now = System.currentTimeMillis()
+        if (now - st.optLong("roasted") < ROAST_GAP_MS) {
+            state.put(key, st); prefs.autoReplyState = state.toString()
+            Log.i(TAG, "Roast skipped: less than ${ROAST_GAP_MS / 60_000} min since the last one")
+            return false
+        }
+        st.put("roasted", now)
+        state.put(key, st); prefs.autoReplyState = state.toString()
+        val app = ctx.applicationContext
+        val reason = prefs.autoReplyReason
+        Thread({
+            val roast = try {
+                Transcriber(Prefs(app)).roast(incoming.text, reason).trim().trim('"', '“', '”').take(400).ifBlank { null }
+            } catch (e: Exception) {
+                Log.w(TAG, "AI roast failed (${e.javaClass.simpleName}); using a built-in one")
+                null
+            } ?: FALLBACK_ROASTS.random()
+            main.post {
+                val sent = ReplyListener.send(app, chat, roast)
+                Log.i(TAG, "Roast ${if (sent) "sent" else "NOT sent"} to a WhatsApp chat (${roast.length} chars)")
+            }
+        }, "roast").start()
+        return true
+    }
+
+    /** Wait at least this long between two roasts to the same person. */
+    private const val ROAST_GAP_MS = 2 * 60_000L
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /** Used when the AI isn't set up, fails, or refuses. */
+    val FALLBACK_ROASTS = listOf(
+        "Still typing? Your persistence is impressive. Your timing, not so much.",
+        "I said I'm busy. Your message count says you're not.",
+        "Breaking news: local person discovers the send button, refuses to stop pressing it.",
+        "You've sent more messages than I've had thoughts about replying.",
+        "Even my auto-reply is tired of you. And it's a robot.",
+        "Message received, read, and lovingly ignored. Try again later. Much later.",
+    )
+
+    /** Whether [chatName] (WhatsApp's name for the chat) is someone on the roast [list] ("Rahul" matches "Rahul Sharma"). */
+    fun onRoastList(list: List<String>, chatName: String): Boolean {
+        fun norm(s: String) = s.lowercase(Locale.ROOT).replace(Regex("[^\\p{L}\\p{N} ]"), " ").replace(Regex("\\s+"), " ").trim()
+        val chat = norm(chatName)
+        if (chat.isEmpty()) return false
+        val words = chat.split(' ')
+        return list.map(::norm).filter { it.isNotEmpty() }.any { r -> chat == r || words.contains(r) || chat.startsWith("$r ") }
+    }
+
+    /** Their latest message in a WhatsApp notification: its text and time. Null if there is none from them. */
+    data class Incoming(val text: String, val time: Long)
+
+    fun latestIncoming(extras: android.os.Bundle?, postTime: Long): Incoming? {
+        extras ?: return null
+        // MessagingStyle: an array of bundles; a message with no sender is the phone's owner (e.g. our own reply).
+        @Suppress("DEPRECATION")
+        val msgs = extras.getParcelableArray(android.app.Notification.EXTRA_MESSAGES)
+        if (msgs != null) {
+            for (i in msgs.indices.reversed()) {
+                val b = msgs[i] as? android.os.Bundle ?: continue
+                val text = b.getCharSequence("text")?.toString().orEmpty()
+                val sender = b.getCharSequence("sender")
+                    ?: if (android.os.Build.VERSION.SDK_INT >= 28) {
+                        @Suppress("DEPRECATION") (b.getParcelable<android.app.Person>("sender_person"))?.name
+                    } else null
+                if (sender != null && text.isNotBlank()) return Incoming(text, b.getLong("time"))
+            }
+            return null
+        }
+        val text = extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString().orEmpty()
+        return if (text.isNotBlank()) Incoming(text, postTime) else null
     }
 
     /** "until 6:15 PM" or "until you're back". */
@@ -143,7 +227,8 @@ object AutoReply {
         val p = Prefs(ctx)
         val n = p.autoReplied.size
         val text = "Busy${if (p.autoReplyReason.isNotBlank()) " (${p.autoReplyReason})" else ""}, ${untilText(ctx)}. " +
-            if (n == 0) "No one has messaged yet." else "Replied to $n ${if (n == 1) "person" else "people"}."
+            (if (n == 0) "No one has messaged yet." else "Replied to $n ${if (n == 1) "person" else "people"}.") +
+            (if (p.roastMode && p.roastList.isNotEmpty()) " 🔥 Roast mode: ${p.roastList.joinToString(", ")}." else "")
         runCatching {
             ctx.getSystemService(NotificationManager::class.java).notify(STATUS_ID, Notification.Builder(ctx, CHANNEL)
                 .setSmallIcon(R.drawable.ic_mic)

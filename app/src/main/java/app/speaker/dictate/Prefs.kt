@@ -159,6 +159,21 @@ class Prefs(context: Context) {
         get() = str("auto_replied").split('\n').map { it.trim() }.filter { it.isNotEmpty() }
         set(v) = sp.edit().putString("auto_replied", v.joinToString("\n")).apply()
 
+    /** Roast mode ([AutoReply]): while auto-reply is on, people on [roastList] who keep messaging get AI comebacks. */
+    var roastMode: Boolean
+        get() = sp.getBoolean("roast_mode", false)
+        set(v) = sp.edit().putBoolean("roast_mode", v).apply()
+
+    /** Who may be roasted (names as said; matched against WhatsApp chat names). Everyone else only gets the polite reply. */
+    var roastList: List<String>
+        get() = str("roast_list").split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+        set(v) = sp.edit().putString("roast_list", v.joinToString("\n")).apply()
+
+    /** Per-person auto-reply state for this period (JSON: last message time, messages, last roast). Never message text. */
+    var autoReplyState: String
+        get() = str("auto_reply_state", "{}")
+        set(v) = sp.edit().putString("auto_reply_state", v).apply()
+
     /** The floating character (a [Characters] id): "classic" (free) or "maya" (premium). */
     var character: String
         get() = str("character", Characters.CLASSIC.id)

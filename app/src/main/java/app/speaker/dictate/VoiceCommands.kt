@@ -46,6 +46,12 @@ sealed class VoiceAction {
     /** WhatsApp auto-reply while busy ([AutoReply]); [minutes] null = until "I'm back" (at most 12 h). */
     data class AutoReplyOn(val reason: String, val minutes: Int?) : VoiceAction()
     data object AutoReplyOff : VoiceAction()
+    /** Roast mode on/off, and who is on the roast list (see [AutoReply]). */
+    data class RoastMode(val on: Boolean) : VoiceAction()
+    data class RoastListAdd(val names: List<String>) : VoiceAction()
+    data class RoastListRemove(val names: List<String>) : VoiceAction()
+    data object RoastListClear : VoiceAction()
+    data object RoastListShow : VoiceAction()
     /** Opens the calendar app with the event filled in; the user taps Save. [start] = epoch millis. */
     data class CalendarEvent(val title: String, val start: Long, val minutes: Int = 60, val allDay: Boolean = false) : VoiceAction()
     data class Unknown(val why: String) : VoiceAction()
@@ -139,6 +145,19 @@ object VoiceCommands {
         }
 
         // Timer: "set a timer for 10 minutes", "timer 1 hour 30 minutes", "start a 5 minute timer"
+        // Roast mode: "roast mode on", "turn off roast mode", "add Rahul and Anshu to the roast list"
+        Regex("^(?:turn\\s+(on|off)\\s+(?:the\\s+)?roast\\s+mode|(?:switch|put)\\s+(on|off)\\s+(?:the\\s+)?roast\\s+mode|roast\\s+mode\\s+(on|off))$").find(t)?.let { m ->
+            return VoiceAction.RoastMode((m.groupValues[1] + m.groupValues[2] + m.groupValues[3]) == "on")
+        }
+        Regex("^(?:add|put)\\s+(.+?)\\s+(?:to|on|in)\\s+(?:the\\s+|my\\s+)?roast\\s?list$").find(t)?.let {
+            return VoiceAction.RoastListAdd(names(it.groupValues[1]))
+        }
+        Regex("^(?:remove|take|delete)\\s+(.+?)\\s+(?:from|off)\\s+(?:the\\s+|my\\s+)?roast\\s?list$").find(t)?.let {
+            return VoiceAction.RoastListRemove(names(it.groupValues[1]))
+        }
+        if (Regex("^(?:clear|empty|reset)\\s+(?:the\\s+|my\\s+)?roast\\s?list$").matches(t)) return VoiceAction.RoastListClear
+        if (Regex("^(?:who(?:'s| is)\\s+on|show(?:\\s+me)?|read)\\s+(?:the\\s+|my\\s+)?roast\\s?list$").matches(t)) return VoiceAction.RoastListShow
+
         // Auto-reply off: "stop auto reply", "I'm back"
         if (Regex("^(?:(?:stop|turn off|switch off|end|cancel|disable)\\s+(?:the\\s+|my\\s+)?auto[- ]?repl(?:y|ies)|i'?m back|i am back|i'?m free now|i am free now)$").matches(t)) {
             return VoiceAction.AutoReplyOff
@@ -271,6 +290,11 @@ object VoiceCommands {
         return VoiceAction.AutoReplyOn(reason, minutes)
     }
 
+    /** "Rahul and Anshu", "Rahul, Anshu and Priya" -> names, each with capitals. */
+    fun names(said: String): List<String> = said.split(Regex("\\s*(?:,|\\band\\b|&)\\s*"))
+        .map { n -> n.trim().split(Regex("\\s+")).joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } } }
+        .filter { it.isNotBlank() }
+
     /** Who a message is for: a name of at most 3 words ("Mom", "Rahul Sharma"). Longer = the split was a guess. */
     private fun isName(s: String) = s.trim().split(Regex("\\s+")).size in 1..3
 
@@ -364,6 +388,18 @@ object VoiceCommands {
             }
             "auto_reply" -> VoiceAction.AutoReplyOn(str("reason"), j.optInt("minutes", 0).takeIf { it > 0 })
             "auto_reply_off" -> VoiceAction.AutoReplyOff
+            "roast_mode" -> VoiceAction.RoastMode(j.optBoolean("on", true))
+            "roast_list_add", "roast_list_remove" -> {
+                val arr = j.optJSONArray("names")
+                val list = (0 until (arr?.length() ?: 0)).mapNotNull { i -> arr?.optString(i)?.trim()?.takeIf { it.isNotEmpty() && it != "null" } }
+                when {
+                    list.isEmpty() -> VoiceAction.Unknown("Who should I add to the roast list?")
+                    str("action") == "roast_list_add" -> VoiceAction.RoastListAdd(list)
+                    else -> VoiceAction.RoastListRemove(list)
+                }
+            }
+            "roast_list_clear" -> VoiceAction.RoastListClear
+            "roast_list_show" -> VoiceAction.RoastListShow
             "reply" -> str("message").let {
                 if (it.isEmpty()) VoiceAction.Unknown("What should the reply say?") else VoiceAction.Reply(str("contact").ifEmpty { null }, it)
             }
@@ -410,6 +446,9 @@ object VoiceCommands {
         {"action":"auto_reply","reason":"<what the user is busy with, as they'd say it after I'm busy: studying, in a meeting, driving>","minutes":N}
             (WhatsApp auto-reply while busy; "minutes": how long, 0 = until they say they're back; resolve "until 6 pm" from the time below)
         {"action":"auto_reply_off"}   ("I'm back", "stop auto reply")
+        {"action":"roast_mode","on":true|false}
+        {"action":"roast_list_add","names":["Rahul","Anshu"]}   {"action":"roast_list_remove","names":["Rahul"]}
+        {"action":"roast_list_clear"}   {"action":"roast_list_show"}
         {"action":"reply","contact":"<who to reply to, or empty for the latest message>","message":"<the reply>"}
             (use "reply" when the user says reply/respond/answer; "whatsapp" for a new message)
         {"action":"call","contact":"<contact name as said, or a phone number>"}
@@ -508,6 +547,31 @@ object VoiceCommands {
                     else -> Outcome(true, "🤖 Auto-reply off. ${names.size} messaged you: ${names.joinToString(", ")}")
                 }
             }
+            is VoiceAction.RoastMode -> {
+                val p = Prefs(ctx)
+                p.roastMode = action.on
+                when {
+                    !action.on -> Outcome(true, "🔥 Roast mode off. Everyone gets the polite reply")
+                    p.roastList.isEmpty() -> Outcome(true, "🔥 Roast mode on. Add people: “add Rahul to the roast list”")
+                    else -> Outcome(true, "🔥 Roast mode on for ${p.roastList.joinToString(", ")} (while auto-reply is on)")
+                }
+            }
+            is VoiceAction.RoastListAdd -> {
+                val p = Prefs(ctx)
+                val now = p.roastList
+                val added = action.names.filter { n -> now.none { it.equals(n, ignoreCase = true) } }
+                p.roastList = now + added
+                Outcome(true, "🔥 Roast list: ${p.roastList.joinToString(", ")}" + if (!p.roastMode) " (say “roast mode on”)" else "")
+            }
+            is VoiceAction.RoastListRemove -> {
+                val p = Prefs(ctx)
+                p.roastList = p.roastList.filter { n -> action.names.none { it.equals(n, ignoreCase = true) } }
+                Outcome(true, if (p.roastList.isEmpty()) "🔥 Roast list is empty" else "🔥 Roast list: ${p.roastList.joinToString(", ")}")
+            }
+            VoiceAction.RoastListClear -> { Prefs(ctx).roastList = emptyList(); Outcome(true, "🔥 Roast list cleared") }
+            VoiceAction.RoastListShow -> Prefs(ctx).roastList.let {
+                Outcome(true, if (it.isEmpty()) "🔥 The roast list is empty" else "🔥 Roast list: ${it.joinToString(", ")}")
+            }
             is VoiceAction.Reply -> {
                 val chat = if (ReplyListener.allowed(ctx)) ReplyListener.find(action.contact, preferApp = "com.whatsapp") else null
                 when {
@@ -566,6 +630,11 @@ object VoiceCommands {
         is VoiceAction.AutoReplyOn -> "🤖 Auto-reply" + (if (action.reason.isNotBlank()) ": ${action.reason.take(16)}" else "") +
             (action.minutes?.let { ", ${duration(it * 60)}" } ?: "")
         VoiceAction.AutoReplyOff -> "🤖 Auto-reply off"
+        is VoiceAction.RoastMode -> "🔥 Roast mode ${if (action.on) "on" else "off"}"
+        is VoiceAction.RoastListAdd -> "🔥 Add ${action.names.joinToString(", ")}"
+        is VoiceAction.RoastListRemove -> "🔥 Remove ${action.names.joinToString(", ")}"
+        VoiceAction.RoastListClear -> "🔥 Clear the roast list"
+        VoiceAction.RoastListShow -> "🔥 Roast list"
         is VoiceAction.Call -> "📞 Call ${action.contact}"
         is VoiceAction.WhatsApp -> "💬 ${action.contact}: “${action.message.take(20)}”"
         is VoiceAction.Unknown -> null
