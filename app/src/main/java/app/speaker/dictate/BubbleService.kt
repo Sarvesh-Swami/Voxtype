@@ -639,7 +639,13 @@ class BubbleService : Service(), DictationEngine.Listener {
 
     override fun onVoice(speaking: Boolean) {
         bubble?.speaking = speaking
-        if (speaking && noteSession) noteLastSpeech = android.os.SystemClock.elapsedRealtime()
+        if (speaking && noteSession) {
+            noteLastSpeech = android.os.SystemClock.elapsedRealtime()
+            // The user is talking: the wake word's 6-second "nothing said" check must not end the note, even though
+            // the words themselves may only arrive later (API engines send a phrase after the pause).
+            if (!noteHeard) log("Voice note: speech detected")
+            noteHeard = true
+        }
     }
 
     // ---- AI rewrite: draft card next to the bubble ----

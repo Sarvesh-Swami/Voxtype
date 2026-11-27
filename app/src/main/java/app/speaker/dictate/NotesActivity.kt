@@ -193,6 +193,7 @@ class NotesActivity : Activity() {
                 NoteCleaner.isCleaning(n.id) -> "✨ Cleaning up…"
                 n.status == Note.Status.CLEAN -> "✨ Cleaned up"
                 n.status == Note.Status.PENDING -> "⏳ Cleanup pending" + (n.error?.let { ": $it" } ?: "")
+                n.status == Note.Status.EDITED -> "✎ Edited"
                 else -> "As dictated"
             }
             val card = LinearLayout(this, null, 0, R.style.Card).apply {
@@ -251,7 +252,9 @@ class NotesActivity : Activity() {
             .setPositiveButton("Save") { _, _ ->
                 val t = title.text.toString().trim(); val b = body.text.toString().trim()
                 if (t != n.title || b != n.text) {
-                    NoteStore.update(this, n.copy(title = t.ifBlank { Note.quickTitle(b) }, text = b, updated = System.currentTimeMillis()))
+                    // EDITED: the user's text now; a pending AI cleanup must never replace it.
+                    NoteStore.update(this, n.copy(title = t.ifBlank { Note.quickTitle(b) }, text = b, status = Note.Status.EDITED,
+                        error = null, updated = System.currentTimeMillis()))
                     ui("Note $id edited")
                 }
             }

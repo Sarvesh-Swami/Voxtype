@@ -140,7 +140,7 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
     // Android 13+: we own the mic and stream audio to the recognizer (no mic on/off between utterances).
     private var micPipe: MicPipe? = null
     private var currentAudioPfd: android.os.ParcelFileDescriptor? = null
-    private var audioSourceSupported: Boolean? = null // learned per engine lifetime
+    private var audioSourceSupported: Boolean? = null // learned per session (reset in start())
     private var usingAudioSource = false
 
     private fun stopMicPipe(why: String) {
@@ -296,6 +296,16 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
         disconnectRetries = 0
         partialCount = 0
         ignoreLanguage = false
+        // Every session starts from the best setup (app-owned mic stream, on-device, continuous). What a previous
+        // session fell back to may have been a one-off (a busy speech service), so it must not stick for good.
+        if (audioSourceSupported != null || recognizerStage != 0 || segmentedOnDevice == false || segmentedDefault == false) {
+            Log.i(tag, "Built-in: resetting last session's fallbacks (audioSource=$audioSourceSupported stage=$recognizerStage " +
+                "segmentedOnDevice=$segmentedOnDevice segmentedDefault=$segmentedDefault)")
+        }
+        audioSourceSupported = null
+        recognizerStage = 0
+        segmentedOnDevice = null
+        segmentedDefault = null
         Log.i(tag, "SESSION $session START stt=${provider.id} model=${prefs.sttModel(provider)} " +
             "lang=${prefs.language.ifBlank { "auto" }} polish=${prefs.polishEnabled}" +
             (if (prefs.polishEnabled) " llm=${prefs.llmProvider}/${prefs.llmModel(LlmProvider.from(prefs.llmProvider))}" else "") +
@@ -335,13 +345,20 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
         val r = recorder
         if (r != null) {
             recorder = null
-            onWorker {
-                runCatching { r.stop() }.onFailure { e ->
-                    Log.e(tag, "Recorder stop failed", e)
-                    post { listener.onError("Recording error: ${e.message}") }
+            // Stop the microphone right away, not after the phrases still uploading on the worker (that could take
+            // tens of seconds on a slow network, recording and typing whatever is said meanwhile). Its last phrase is
+            // queued while it stops; the session ends once every queued phrase is done.
+            Thread({
+                val error = runCatching { r.stop() }.exceptionOrNull()
+                Log.i(tag, "Recorder stopped (user can't be heard any more); finishing queued phrases")
+                post {
+                    error?.let { e ->
+                        Log.e(tag, "Recorder stop failed", e)
+                        listener.onError("Recording error: ${e.message}")
+                    }
+                    finishAfterQueue()
                 }
-                onWorker { post { finishSession() } } // after the last phrase
-            }
+            }, "recorder-stop").start()
             return
         }
         builtinActive = false
@@ -896,16 +913,20 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
             Log.i(tag, "Built-in: onError $error ($name) active=$builtinActive streak=$builtinErrorStreak segmented=$segmentedSupported")
             if (!builtinActive) { finishAfterQueue(); return }
             val silence = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
-            if (error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED && !gotResultFromRecognizer && disconnectRetries < 3) {
+            val transient = error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+            if (transient && !gotResultFromRecognizer && disconnectRetries < 3) {
                 // Usually the phone's speech service is still closing the previous recognizer (the wake word's).
                 // That says nothing about what this phone supports: retry as is, don't fall back.
                 disconnectRetries++
-                Log.w(tag, "Built-in: speech service disconnected before any result (retry $disconnectRetries); retrying the same setup")
-                settleLivePhrase("service disconnected")
-                restartBuiltin(400L * disconnectRetries, "service disconnected", recreate = true)
+                Log.w(tag, "Built-in: speech service $name before any result (retry $disconnectRetries); retrying the same setup")
+                settleLivePhrase("service $name")
+                restartBuiltin(400L * disconnectRetries, "service $name", recreate = true)
                 return
             }
-            if (usingAudioSource && !gotResultFromRecognizer && !silence && error != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+            // Language errors are about the language pack, not the audio stream: they go to the language handling below.
+            val languageError = error == 12 || error == 13
+            if (usingAudioSource && !gotResultFromRecognizer && !silence && !languageError &&
+                error != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
                 audioSourceSupported = false
                 Log.w(tag, "Built-in: recognizer rejected the app's audio stream ($name); falling back to recognizer-owned mic")
                 settleLivePhrase("audio-source error $name")

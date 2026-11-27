@@ -72,7 +72,10 @@ The public website is a separate repo: `D:\Projects\speaker-website` (GitHub Pag
 - `DictationEngine`: continuous sessions (tap to start, tap to stop). API providers: `SegmentingRecorder` cuts
   phrases at pauses; a single-thread worker transcribes them in order (`onWorker`/`post` are no-ops after
   `release()`). Built-in `SpeechRecognizer`: Android 13+ streams the app-owned mic through `MicPipe`
-  (EXTRA_AUDIO_SOURCE, segmented session). One watchdog loop: restarts the recognizer when it closes the pipe,
+  (EXTRA_AUDIO_SOURCE, segmented session). Fallbacks (recognizer-owned mic, en-US, default recognizer, non-segmented) last ONE session: `start()` resets them,
+  and SERVER_DISCONNECTED / RECOGNIZER_BUSY before any result are retried as is (the speech service is shared with the
+  wake word). Language errors never count against the app's audio stream. Stopping an API session stops the recorder
+  at once (its own thread); queued phrases still finish. One watchdog loop: restarts the recognizer when it closes the pipe,
   stops reporting mic levels for 6 s, or goes 90 s without callbacks.
   AI rewrite (`draftMode`, fixed per session from `Prefs.polishEnabled`): nothing is typed while you speak.
   Words go out through `onDraft(phrase, isFinal)`; the listener keeps the draft and later calls
@@ -96,10 +99,14 @@ The public website is a separate repo: `D:\Projects\speaker-website` (GitHub Pag
   phrase's live words are held back while `NoteCommands.mayStartNote` says they could still be the command, then the
   engine switches to `noteMode` and calls `Listener.onNoteCommand(rest)`. `BubbleService.startNote()` / `ACTION_NOTE` also starts
   `DictationEngine.startNote()` (`noteMode`: words go to `onDraft`, never typed). `BubbleService` collects them, shows a
-  note card beside the bubble, and ends the note on `NoteCommands` ("save it", "save the note", "cancel the note",
-  "forget it", a lone "cancel"; only at the END of a finished phrase), Save/Cancel (card, notification, Note tile,
+  note card beside the bubble, and ends the note on `NoteCommands` ("save it", "save the note" at the END of a finished
+  phrase; cancelling throws the whole note away, so it needs "…cancel/delete the note" at the end, or a short command
+  said ALONE as its own phrase: "cancel", "forget it", "scrap that"; "…, scrap that." inside a sentence is just words), Save/Cancel (card, notification, Note tile,
   bubble tap = Save), or after 45 s of silence / 15 min. Beep + vibration on start/save/cancel (works locked).
-  `NoteStore` = JSON file in filesDir (not backed up). `NoteCleaner` sends the text to the user's LLM via
+  `NoteStore` = JSON file in filesDir (not backed up), written via fsync + rename; a damaged file/entry is skipped
+  (not the whole list) and an untouched copy kept as `notes-backup-<mtime>.json` before any rewrite. Statuses:
+  PENDING (cleanup retried), CLEAN, RAW, EDITED (user edited: never auto-cleaned). Cleanup results are written with
+  `replaceIfUnchanged`, so an edit or delete made while the AI works wins. `NoteCleaner` sends the text to the user's LLM via
   `Transcriber.note()` (Title + clean body); failures stay `PENDING` and retry when Notes opens; original words kept.
   Starting from the tile when the service isn't running opens `NotesActivity` with `EXTRA_TAKE_NOTE` (mic FGS must
   start from the foreground).

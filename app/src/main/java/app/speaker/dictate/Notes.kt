@@ -27,7 +27,8 @@ data class Note(
     /** Why the last cleanup failed (shown with Retry). */
     val error: String? = null,
 ) {
-    enum class Status { PENDING, CLEAN, RAW }
+    /** PENDING = AI cleanup still to do (retried), CLEAN = cleaned up, RAW = kept as dictated, EDITED = changed by the user. */
+    enum class Status { PENDING, CLEAN, RAW, EDITED }
 
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("created", created).put("updated", updated)
@@ -67,13 +68,39 @@ object NoteStore {
 
     private fun file(ctx: Context) = File(ctx.applicationContext.filesDir, "notes.json")
 
+    /**
+     * All notes, newest first. A damaged entry is skipped, not the whole list; whenever the file has a problem, an
+     * untouched copy is kept first (notes-backup-<time>.json), because the next save rewrites the file from this list.
+     */
     fun all(ctx: Context): List<Note> = synchronized(lock) {
         val f = file(ctx)
         if (!f.exists()) return emptyList()
-        runCatching {
-            val arr = JSONArray(f.readText())
-            (0 until arr.length()).map { Note.from(arr.getJSONObject(it)) }.sortedByDescending { it.created }
-        }.getOrElse { e -> Log.e(TAG, "Could not read notes", e); emptyList() }
+        val arr = try {
+            JSONArray(f.readText())
+        } catch (e: Exception) {
+            Log.e(TAG, "Notes file can't be read (${e.javaClass.simpleName}); keeping a copy and starting a new list", e)
+            keepBrokenCopy(f)
+            return emptyList()
+        }
+        val notes = mutableListOf<Note>()
+        var bad = 0
+        for (i in 0 until arr.length()) {
+            runCatching { notes += Note.from(arr.getJSONObject(i)) }.onFailure { bad++ }
+        }
+        if (bad > 0) {
+            Log.e(TAG, "Skipped $bad damaged note(s) of ${arr.length()}; keeping a copy of the file")
+            keepBrokenCopy(f)
+        }
+        notes.sortedByDescending { it.created }
+    }
+
+    /** Copies a damaged notes file aside once (named after its last change), so a later save can't destroy it. */
+    private fun keepBrokenCopy(f: File) {
+        val copy = File(f.parentFile, "notes-backup-${f.lastModified()}.json")
+        if (copy.exists()) return
+        runCatching { f.copyTo(copy) }
+            .onSuccess { Log.w(TAG, "Damaged notes file kept as ${copy.name}") }
+            .onFailure { Log.e(TAG, "Could not keep a copy of the damaged notes file", it) }
     }
 
     fun get(ctx: Context, id: Long) = all(ctx).firstOrNull { it.id == id }
@@ -85,7 +112,11 @@ object NoteStore {
         notes.forEach { arr.put(it.toJson()) }
         val f = file(ctx)
         val tmp = File(f.parentFile, "notes.json.tmp")
-        tmp.writeText(arr.toString())
+        // On disk before the swap: a power cut can't leave a half-written notes file behind.
+        java.io.FileOutputStream(tmp).use { out ->
+            out.write(arr.toString().toByteArray(Charsets.UTF_8))
+            out.fd.sync()
+        }
         if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
         main.post { onChanged?.invoke() }
     }
@@ -103,6 +134,17 @@ object NoteStore {
         write(ctx, all(ctx).map { if (it.id == note.id) note else it })
     }
 
+    /**
+     * Replaces [before] with [after] only if the stored note is still exactly [before]: not edited, replaced or deleted
+     * in the meantime (a cleanup takes seconds, and the user may edit the note meanwhile). Returns whether it was written.
+     */
+    fun replaceIfUnchanged(ctx: Context, before: Note, after: Note): Boolean = synchronized(lock) {
+        val notes = all(ctx)
+        if (notes.none { it == before }) return false
+        write(ctx, notes.map { if (it.id == before.id) after else it })
+        true
+    }
+
     fun delete(ctx: Context, id: Long) = synchronized(lock) {
         write(ctx, all(ctx).filterNot { it.id == id })
         Log.i(TAG, "Note $id deleted")
@@ -115,15 +157,23 @@ object NoteCommands {
 
     data class Match(val command: Command, val before: String)
 
+    // "save it / this / that / the note" ends the note; "store" only with "note" ("I need to store that" is speech).
     private val save = Regex(
-        "(?i)(?:^|[\\s,.;:!?-])(?:(?:ok(?:ay)?|alright|now|and|so)[\\s,]+)?(?:save|store)\\s+" +
-            "(?:it|this|that|the note|this note|my note|the notes|note)(?:\\s+(?:now|please))?[\\s.!?,]*$"
+        "(?i)(?:^|[\\s,.;:!?-])(?:(?:ok(?:ay)?|alright|now|and|so)[\\s,]+)?" +
+            "(?:save\\s+(?:it|this|that|the note|this note|my note|the notes|note)|store\\s+(?:the\\s+|this\\s+|my\\s+)?notes?)" +
+            "(?:\\s+(?:now|please))?[\\s.!?,]*$"
     )
+    // Cancelling throws the WHOLE note away, so at the end of a sentence it needs the word "note":
+    // "…cancel the note". Endings like "…scrap that" or "…forget it" are normal speech and stay in the note.
     private val cancel = Regex(
         "(?i)(?:^|[\\s,.;:!?-])(?:(?:ok(?:ay)?|no|actually)[\\s,]+)?(?:cancel|discard|delete|scrap|forget)\\s+" +
-            "(?:it|this|that|the note|this note|my note|note)(?:\\s+(?:now|please))?[\\s.!?,]*$"
+            "(?:the\\s+|this\\s+|my\\s+)?note(?:\\s+(?:now|please))?[\\s.!?,]*$"
     )
-    private val cancelAlone = Regex("(?i)^\\s*(?:cancel|discard)[\\s.!?]*$")
+    // ...or a short command said on its own, as a whole phrase: "cancel", "forget it", "okay, discard that".
+    private val cancelAlone = Regex(
+        "(?i)^\\s*(?:(?:ok(?:ay)?|no|actually)[\\s,]+)?" +
+            "(?:cancel|discard|(?:cancel|discard|delete|scrap|forget)\\s+(?:it|this|that))(?:\\s+(?:now|please))?[\\s.!?]*$"
+    )
 
     // "take a note" (and similar) at the START of a dictation turns it into a voice note.
     private val start = Regex(
@@ -198,7 +248,13 @@ object NoteCleaner {
                     note.copy(status = Note.Status.PENDING, error = reason(e, prefs), updated = System.currentTimeMillis())
                 }
             }
-            NoteStore.update(app, result)
+            if (!NoteStore.replaceIfUnchanged(app, note, result)) {
+                // Edited, reset or deleted while the AI was working: the user's version wins.
+                Log.i(TAG, "Note $id changed while it was being cleaned up; keeping the current version")
+                val now = NoteStore.get(app, id) ?: return
+                main.post { done?.invoke(now) }
+                return
+            }
             main.post { done?.invoke(result) }
     }
 
