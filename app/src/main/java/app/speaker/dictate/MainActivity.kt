@@ -32,6 +32,11 @@ import android.widget.Toast
 /** Main screen: dictate in-app, set up permissions, run the floating bubble, configure engines and keys. */
 class MainActivity : Activity(), DictationEngine.Listener {
 
+    private companion object {
+        /** The open bottom tab, kept across a rotation. */
+        const val STATE_TAB = "ui_tab"
+    }
+
     private lateinit var prefs: Prefs
     private lateinit var engine: DictationEngine
 
@@ -143,6 +148,38 @@ class MainActivity : Activity(), DictationEngine.Listener {
         setupWake()
         setupCharacters()
         setupSaveButtons()
+        setupTabs(savedInstanceState?.getInt(STATE_TAB) ?: 0)
+    }
+
+    // ---- Bottom tabs: Home, Voice, AI, More (one page shown at a time; the website's nav look) ----
+
+    private val tabIds = intArrayOf(R.id.tabHome, R.id.tabVoice, R.id.tabAi, R.id.tabMore)
+    private val pageIds = intArrayOf(R.id.pageHome, R.id.pageVoice, R.id.pageAi, R.id.pageMore)
+    private var currentTab = 0
+
+    private fun setupTabs(start: Int) {
+        tabIds.forEachIndexed { i, id -> findViewById<View>(id).setOnClickListener { showTab(i) } }
+        showTab(start.coerceIn(0, tabIds.size - 1), log = false)
+    }
+
+    private fun showTab(index: Int, log: Boolean = true) {
+        if (log && index != currentTab) ui("Tab: ${listOf("Home", "Voice", "AI", "More")[index]}")
+        currentTab = index
+        pageIds.forEachIndexed { i, id -> findViewById<View>(id).visibility = if (i == index) View.VISIBLE else View.GONE }
+        tabIds.forEachIndexed { i, id ->
+            findViewById<TextView>(id).apply {
+                setBackgroundResource(if (i == index) R.drawable.bg_tab_on else R.drawable.bg_tab_off)
+                isSelected = i == index
+                contentDescription = "$text tab" + if (i == index) ", selected" else ""
+            }
+        }
+        currentFocus?.clearFocus()
+        findViewById<android.widget.ScrollView>(R.id.scroll).scrollTo(0, 0)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt(STATE_TAB, currentTab)
     }
 
     /**
@@ -683,8 +720,8 @@ class MainActivity : Activity(), DictationEngine.Listener {
             for (i in 0 until tabs.childCount) {
                 val b = tabs.getChildAt(i) as Button
                 val on = b.tag == name
-                b.backgroundTintList = if (on) android.content.res.ColorStateList.valueOf(brand) else null
-                b.setTextColor(if (on) 0xFFFFFFFF.toInt() else (b.getTag(R.id.btnEditPrompt) as Int))
+                b.setBackgroundResource(if (on) R.drawable.bg_button_primary else R.drawable.bg_button_tonal)
+                b.setTextColor(if (on) getColor(R.color.ink) else (b.getTag(R.id.btnEditPrompt) as Int))
             }
         }
         fun setBox(t: String) { quiet = true; field.setText(t); field.setSelection(field.text.length); quiet = false }
@@ -866,10 +903,10 @@ class MainActivity : Activity(), DictationEngine.Listener {
         val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         if (Build.VERSION.SDK_INT >= 30 && !dark) {
             // Dark navigation-bar icons on our light background; status bar stays light-on-gradient.
-            window.insetsController?.setSystemBarsAppearance(
-                android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
-                android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            )
+            // Light paper top bar and tab bar: dark status- and navigation-bar icons.
+            val light = android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS or
+                android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+            window.insetsController?.setSystemBarsAppearance(light, light)
         }
         if (Build.VERSION.SDK_INT < 35) return // older Android isn't edge-to-edge
         val root = findViewById<View>(R.id.root)
@@ -1260,7 +1297,8 @@ class MainActivity : Activity(), DictationEngine.Listener {
                     "• Accessibility: types your dictation into the focused field. It looks only at that field (cursor position and " +
                     "nearby text) to place your words; nothing from it is stored or sent.\n" +
                     "• Display over other apps: shows the floating mic bubble.\n\n" +
-                    "Providers handle your data under their own privacy policies."
+                    "Providers handle your data under their own privacy policies.\n\n" +
+                    "Fonts: Archivo Black and Space Grotesk (SIL Open Font License 1.1)."
             )
             .setPositiveButton("OK", null)
         if (policyUrl.startsWith("https://")) {

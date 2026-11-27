@@ -1,17 +1,42 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="#40FFFFFF">
-    <item>
-        <layer-list>
-            <item>
-                <shape android:shape="oval">
-                    <gradient android:angle="315" android:startColor="@color/brand_start" android:endColor="@color/brand_end" />
-                </shape>
-            </item>
-            <item>
-                <shape android:shape="oval">
-                    <stroke android:width="3dp" android:color="#33FFFFFF" />
-                </shape>
-            </item>
-        </layer-list>
-    </item>
-</ripple>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+        <item android:state_pressed="true">
+            <layer-list>
+                <item android:left="5dp" android:top="5dp">
+                    <shape android:shape="oval">
+                        <solid android:color="@color/yellow" />
+                        <stroke android:width="3dp" android:color="@color/ink" />
+                        
+                    </shape>
+                </item>
+            </layer-list>
+        </item>
+        <item android:state_enabled="false">
+            <layer-list>
+                <item android:right="5dp" android:bottom="5dp">
+                    <shape android:shape="oval">
+                        <solid android:color="#FFE7E0CF" />
+                        <stroke android:width="3dp" android:color="#FF8C8779" />
+                        
+                    </shape>
+                </item>
+            </layer-list>
+        </item>
+        <item>
+            <layer-list>
+                <item android:left="5dp" android:top="5dp">
+                    <shape android:shape="oval">
+                        <solid android:color="@color/ink" />
+                        
+                    </shape>
+                </item>
+                <item android:right="5dp" android:bottom="5dp">
+                    <shape android:shape="oval">
+                        <solid android:color="@color/yellow" />
+                        <stroke android:width="3dp" android:color="@color/ink" />
+                        
+                    </shape>
+                </item>
+            </layer-list>
+        </item>
+</selector>

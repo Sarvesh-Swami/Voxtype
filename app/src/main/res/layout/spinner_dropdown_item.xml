@@ -8,5 +8,6 @@
     android:maxLines="1"
     android:paddingStart="18dp"
     android:paddingEnd="18dp"
+    android:fontFamily="@font/space_grotesk"
     android:textColor="@color/text_primary"
     android:textSize="15sp" />

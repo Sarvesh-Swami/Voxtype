@@ -63,13 +63,13 @@ class NotesActivity : Activity() {
                     setOnClickListener { finish() }
                 })
                 addView(TextView(this@NotesActivity).apply {
-                    text = "Notes"; textSize = 26f; setTextColor(getColor(R.color.on_brand))
-                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+                    text = "Notes"; textSize = 26f; setTextColor(getColor(R.color.ink))
+                    typeface = resources.getFont(R.font.archivo_black)
                 })
             })
             addView(TextView(this@NotesActivity).apply {
                 text = "Tap the bubble and start with “take a note”, then finish with “save it”. VoxType fixes the grammar and keeps it clear and short."
-                textSize = 13f; setTextColor(0xD9FFFFFF.toInt()); setPadding(0, dp(6), 0, 0)
+                textSize = 13f; setTextColor(getColor(R.color.text_secondary)); setPadding(0, dp(6), 0, 0)
             })
         }
         val take = Button(this, null, 0, R.style.ButtonPrimary).apply {

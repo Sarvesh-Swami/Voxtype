@@ -220,6 +220,22 @@ The public website is a separate repo: `D:\Projects\speaker-website` (GitHub Pag
   API (fetched with the user's key, cached in Prefs, filtered to models the app's endpoint can use).
   "Other" lets the user type any name.
 
+## Look and layout (same design as the website)
+- Theme = the website's (`speaker-website/assets/style.css`): dotted paper (`bg_paper`, tile `drawable-xxhdpi/paper_dot.png`),
+  ink `#111` outlines, HARD shadows (offset, no blur), flat yellow/pink/blue/lime/orange/mint, Archivo Black
+  headings (`@font/archivo_black`), Space Grotesk text (`@font/space_grotesk` = static 450/700 instances made from the
+  website's variable woff2 with fontTools). Colour roles keep their old names (`brand` = blue, `on_brand` = ink…).
+- Shapes are layer-lists: an ink copy offset down-right + the fill with an ink stroke (`bg_card`, `bg_button_primary`
+  = yellow .btn, `bg_button_tonal` = white .btn-sm, `bg_mic_*` circles, `bg_pill`). Pressed = the box drops onto its
+  shadow. Change the look in `values/colors.xml`, `values/styles.xml` and these drawables, not per view.
+- `activity_main.xml`: fixed top bar, then four pages in one ScrollView (`pageHome`, `pageVoice`, `pageAi`,
+  `pageMore`) and a bottom tab bar (`tabHome`…; `MainActivity.setupTabs/showTab`, selected tab = `bg_tab_on`).
+  Home = dictate, setup, bubble on/off, notes. Voice = wake word + commands + permissions, bubble & typing switches,
+  characters. AI = AI rewrite (+ notes cleanup), speech engine, API keys. More = logs, privacy, version. All view ids
+  are unchanged from before the redesign; keep card texts to one or two short lines.
+- Rollback point for the old look: git tag `v57-before-ui-redesign`, APK in `dist/backup/`. Font licences:
+  `docs/third-party-notices.md`.
+
 ## Conventions
 - Settings text fields: `MainActivity.addSaveButton(field, saved, save)` puts a Save button under a field that shows
   while its text differs from the stored value (fields still also save on leaving the screen). `saveSettings()` must
