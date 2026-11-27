@@ -93,12 +93,17 @@ class ReplyListener : NotificationListenerService() {
             ?: extras.getCharSequence(Notification.EXTRA_TITLE))?.toString()?.trim().orEmpty()
             .replace(Regex("\\s*\\(\\d+ messages?\\)$"), "") // WhatsApp: "Rahul (2 messages)"
         if (name.isEmpty()) return
+        val chat = Chat(sbn.key, sbn.packageName, name, reply, System.currentTimeMillis())
         synchronized(chats) {
             chats.remove(sbn.key)
-            chats[sbn.key] = Chat(sbn.key, sbn.packageName, name, reply, System.currentTimeMillis())
+            chats[sbn.key] = chat
             while (chats.size > MAX) chats.remove(chats.keys.first())
         }
         Log.d(TAG, "Can reply to a chat in ${appInLog(sbn.packageName)} (${chats.size} kept)")
+        // Auto-reply (if on): a group chat has a conversation title / is marked as a group; those are skipped.
+        val isGroup = (android.os.Build.VERSION.SDK_INT >= 28 && extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION)) ||
+            extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE) != null
+        if (Prefs(this).autoReplyUntil > 0) AutoReply.onMessage(this, chat, isGroup)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {

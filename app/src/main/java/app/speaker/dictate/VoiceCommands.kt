@@ -43,6 +43,9 @@ sealed class VoiceAction {
      * tap. No such notification: falls back to opening WhatsApp with the reply typed in.
      */
     data class Reply(val contact: String?, val message: String) : VoiceAction()
+    /** WhatsApp auto-reply while busy ([AutoReply]); [minutes] null = until "I'm back" (at most 12 h). */
+    data class AutoReplyOn(val reason: String, val minutes: Int?) : VoiceAction()
+    data object AutoReplyOff : VoiceAction()
     /** Opens the calendar app with the event filled in; the user taps Save. [start] = epoch millis. */
     data class CalendarEvent(val title: String, val start: Long, val minutes: Int = 60, val allDay: Boolean = false) : VoiceAction()
     data class Unknown(val why: String) : VoiceAction()
@@ -136,22 +139,17 @@ object VoiceCommands {
         }
 
         // Timer: "set a timer for 10 minutes", "timer 1 hour 30 minutes", "start a 5 minute timer"
+        // Auto-reply off: "stop auto reply", "I'm back"
+        if (Regex("^(?:(?:stop|turn off|switch off|end|cancel|disable)\\s+(?:the\\s+|my\\s+)?auto[- ]?repl(?:y|ies)|i'?m back|i am back|i'?m free now|i am free now)$").matches(t)) {
+            return VoiceAction.AutoReplyOff
+        }
+        // Auto-reply on: "I'm studying for the next 2 hours, auto reply", "I'm busy in a meeting until 5 pm, turn on auto reply"
+        if (Regex("\\bauto[- ]?repl(?:y|ies)\\b").containsMatchIn(t) || Regex("^(?:i'?m|i am) busy\\b").containsMatchIn(t)) {
+            autoReplyRule(t)?.let { return it }
+        }
+
         if (Regex("\\btimer\\b").containsMatchIn(t)) {
-            fun unit(u: String) = when (u.first()) { 'h' -> 3600; 'm' -> 60; else -> 1 }
-            val units = "(hours?|hrs?|minutes?|mins?|seconds?|secs?)"
-            var seconds = 0
-            // "10 minutes", "1 hour 30 minutes", "five minute"
-            Regex("(\\d+|[a-z-]+)\\s*$units\\b").findAll(t).forEach { m ->
-                val n = number(m.groupValues[1]) ?: return@forEach
-                seconds += n * unit(m.groupValues[2])
-            }
-            // "one and a half hours" (the number isn't next to its unit, so it wasn't counted above)
-            Regex("(\\d+|[a-z-]+)\\s+and\\s+a\\s+half\\s+$units\\b").findAll(t).forEach { m ->
-                val n = number(m.groupValues[1]) ?: return@forEach
-                seconds += n * unit(m.groupValues[2]) + unit(m.groupValues[2]) / 2
-            }
-            // "an hour and a half", "10 minutes and a half"
-            Regex("$units\\s+and\\s+a\\s+half\\b").findAll(t).forEach { m -> seconds += unit(m.groupValues[1]) / 2 }
+            val seconds = durationSeconds(t)
             if (seconds in 1..(24 * 3600)) return VoiceAction.Timer(seconds)
             return null
         }
@@ -223,6 +221,54 @@ object VoiceCommands {
             return VoiceAction.OpenApp(it.groupValues[1])
         }
         return null
+    }
+
+    /** "10 minutes", "1 hour 30 minutes", "an hour and a half", "one and a half hours" -> seconds (0 = none). */
+    fun durationSeconds(t: String): Int {
+        fun unit(u: String) = when (u.first()) { 'h' -> 3600; 'm' -> 60; else -> 1 }
+        val units = "(hours?|hrs?|minutes?|mins?|seconds?|secs?)"
+        var seconds = 0
+        Regex("(\\d+|[a-z-]+)\\s*$units\\b").findAll(t).forEach { m ->
+            val n = number(m.groupValues[1]) ?: return@forEach
+            seconds += n * unit(m.groupValues[2])
+        }
+        // "one and a half hours" (the number isn't next to its unit, so it wasn't counted above)
+        Regex("(\\d+|[a-z-]+)\\s+and\\s+a\\s+half\\s+$units\\b").findAll(t).forEach { m ->
+            val n = number(m.groupValues[1]) ?: return@forEach
+            seconds += n * unit(m.groupValues[2]) + unit(m.groupValues[2]) / 2
+        }
+        // "an hour and a half", "10 minutes and a half"
+        Regex("$units\\s+and\\s+a\\s+half\\b").findAll(t).forEach { m -> seconds += unit(m.groupValues[1]) / 2 }
+        return seconds
+    }
+
+    /** Minutes from now until "until 5 pm" / "till 6:30" in [t] (the next such time), or null if none. */
+    private fun minutesUntil(t: String): Int? {
+        val m = Regex("\\b(?:until|till|til)\\s+(\\d{1,2})(?:[:. ](\\d{2}))?\\s*(a\\.?\\s?m\\.?|p\\.?\\s?m\\.?)?").find(t) ?: return null
+        var hour = m.groupValues[1].toInt()
+        val minute = m.groupValues[2].ifEmpty { "0" }.toInt()
+        val ampm = m.groupValues[3].replace(Regex("[^ap]"), "")
+        if (hour > 23 || minute > 59) return null
+        hour = when {
+            ampm == "p" && hour < 12 -> hour + 12
+            ampm == "a" && hour == 12 -> 0
+            ampm.isEmpty() && hour in 1..11 -> nextOccurrence(hour, minute)
+            else -> hour
+        }
+        val now = Calendar.getInstance()
+        val nowMin = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
+        return ((hour * 60 + minute - nowMin) + 24 * 60) % (24 * 60)
+    }
+
+    /** "I'm <reason> [for <duration> | until <time>] [, turn on] auto reply" -> on, with the reason in the user's words. */
+    private fun autoReplyRule(t: String): VoiceAction? {
+        val core = t.replace(Regex("[,.]?\\s*(?:so\\s+|and\\s+)?(?:please\\s+)?(?:turn on|switch on|set|start|enable|put on|activate|send)?\\s*(?:an?\\s+|the\\s+)?auto[- ]?repl(?:y|ies)(?:\\s+(?:on|mode))?"), " ")
+            .replace(Regex("\\s+"), " ").trim().trimEnd(',', '.')
+        val seconds = durationSeconds(core)
+        val minutes = if (seconds >= 60) seconds / 60 else minutesUntil(core)?.takeIf { it > 0 }
+        val reason = Regex("^(?:i'?m|i am|i will be|i'll be|im)\\s+(?:busy\\s+)?(.+?)(?=\\s+(?:for|until|till|til)\\b|$)").find(core)
+            ?.groupValues?.get(1)?.trim()?.trimEnd(',', '.')?.removePrefix("busy")?.trim().orEmpty()
+        return VoiceAction.AutoReplyOn(reason, minutes)
     }
 
     /** Who a message is for: a name of at most 3 words ("Mom", "Rahul Sharma"). Longer = the split was a guess. */
@@ -316,6 +362,8 @@ object VoiceCommands {
             "settings" -> str("panel").let {
                 if (it in setOf("wifi", "bluetooth", "internet", "volume")) VoiceAction.SettingsPanel(it) else VoiceAction.Unknown("I can't open that setting")
             }
+            "auto_reply" -> VoiceAction.AutoReplyOn(str("reason"), j.optInt("minutes", 0).takeIf { it > 0 })
+            "auto_reply_off" -> VoiceAction.AutoReplyOff
             "reply" -> str("message").let {
                 if (it.isEmpty()) VoiceAction.Unknown("What should the reply say?") else VoiceAction.Reply(str("contact").ifEmpty { null }, it)
             }
@@ -359,6 +407,9 @@ object VoiceCommands {
         {"action":"settings","panel":"wifi|bluetooth|internet|volume"}   (apps can't switch these; this opens the panel)
         {"action":"calendar","title":"<short event title>","start":"YYYY-MM-DDTHH:MM","minutes":60,"all_day":false}
             (resolve "tomorrow", "next Friday", "in 2 hours" from the current date and time given below)
+        {"action":"auto_reply","reason":"<what the user is busy with, as they'd say it after I'm busy: studying, in a meeting, driving>","minutes":N}
+            (WhatsApp auto-reply while busy; "minutes": how long, 0 = until they say they're back; resolve "until 6 pm" from the time below)
+        {"action":"auto_reply_off"}   ("I'm back", "stop auto reply")
         {"action":"reply","contact":"<who to reply to, or empty for the latest message>","message":"<the reply>"}
             (use "reply" when the user says reply/respond/answer; "whatsapp" for a new message)
         {"action":"call","contact":"<contact name as said, or a phone number>"}
@@ -444,6 +495,19 @@ object VoiceCommands {
                 start(ctx, intent)
                 Outcome(true, "Opening ${action.panel} settings")
             }
+            is VoiceAction.AutoReplyOn -> {
+                if (!ReplyListener.allowed(ctx)) return Outcome(false, "Allow replying to messages in VoxType (Wake word card) first")
+                AutoReply.start(ctx, action.reason, action.minutes)
+                Outcome(true, "🤖 Auto-reply on ${AutoReply.untilText(ctx)}")
+            }
+            is VoiceAction.AutoReplyOff -> {
+                val names = AutoReply.stop(ctx, "voice command")
+                when {
+                    names == null -> Outcome(true, "Auto-reply wasn't on")
+                    names.isEmpty() -> Outcome(true, "🤖 Auto-reply off. No one messaged you")
+                    else -> Outcome(true, "🤖 Auto-reply off. ${names.size} messaged you: ${names.joinToString(", ")}")
+                }
+            }
             is VoiceAction.Reply -> {
                 val chat = if (ReplyListener.allowed(ctx)) ReplyListener.find(action.contact, preferApp = "com.whatsapp") else null
                 when {
@@ -499,6 +563,9 @@ object VoiceCommands {
         is VoiceAction.SettingsPanel -> action.panel
         is VoiceAction.CalendarEvent -> "📅 ${action.title.take(18)}, ${whenText(action.start, action.allDay)}"
         is VoiceAction.Reply -> "↩ ${action.contact ?: "Reply"}: “${action.message.take(20)}”"
+        is VoiceAction.AutoReplyOn -> "🤖 Auto-reply" + (if (action.reason.isNotBlank()) ": ${action.reason.take(16)}" else "") +
+            (action.minutes?.let { ", ${duration(it * 60)}" } ?: "")
+        VoiceAction.AutoReplyOff -> "🤖 Auto-reply off"
         is VoiceAction.Call -> "📞 Call ${action.contact}"
         is VoiceAction.WhatsApp -> "💬 ${action.contact}: “${action.message.take(20)}”"
         is VoiceAction.Unknown -> null

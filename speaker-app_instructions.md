@@ -154,7 +154,16 @@ The public website is a separate repo: `D:\Projects\speaker-website` (GitHub Pag
   Settings after the Wake card's disclosure). It keeps, in memory only, chat name + the notification's free-form reply
   action for recent messages (never text); "reply to X saying …" sends through RemoteInput (no tap). No matching
   notification (or no access) + a name = falls back to the WhatsApp step-2 flow (tap Send). Reply rules accept only
-  "saying", ":" or "," after the name (names of 1-3 words, `isName`); other wordings go to the AI. While undecided, the balloon previews a rule match ("⏰ Alarm
+  "saying", ":" or "," after the name (names of 1-3 words, `isName`); other wordings go to the AI.
+  Auto-reply (`AutoReply.kt`): "I'm studying for 2 hours, auto reply, go ahead" (`autoReplyRule`, or the AI's
+  auto_reply) -> `AutoReply.start` (Prefs autoReplyUntil/Reason/OpenEnded/autoReplied; ongoing "🤖 auto-reply is on"
+  notification with Stop; inexact end alarm -> `AutoReplyReceiver`). `ReplyListener` calls `AutoReply.onMessage` for
+  every message notification: WhatsApp only, groups skipped (EXTRA_IS_GROUP_CONVERSATION / conversation title), ONE
+  reply per person per period, text = `AutoReply.message(reason)` in the user's voice. Ends at the time, on Stop, or
+  "I'm back" / "stop auto reply" (AutoReplyOff) with a summary notification of who got it (names only). Max 12 h.
+- Wake-session card (`showNoteCard`): an EditText like the AI draft card; tap to type (`startNoteEditing`, the overlay
+  becomes focusable), spoken words keep being appended (`appendNoteWords`), typing syncs into `noteText`; ▶ Go ahead
+  runs the card's text; the 6 s / 45 s silence stops wait while the user is editing. While undecided, the balloon previews a rule match ("⏰ Alarm
   6:30 AM · say “go ahead”"). Rollback: git tag `v50-before-voice-commands`, APK in `dist/backup/`.
   History: a sherpa-onnx keyword spotter (25 Nov, 18 MB native lib) never detected the wake word on the user's phone
   and was dropped; don't bring it back.

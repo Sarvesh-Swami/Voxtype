@@ -413,7 +413,9 @@ class MainActivity : Activity(), DictationEngine.Listener {
                     "recent message notifications (WhatsApp, Telegram, SMS…).\n" +
                     "• It keeps only the sender's name and that reply button, in memory, while the notification is " +
                     "there. It never reads, stores or sends your messages.\n" +
-                    "• A reply is only sent when you say it and finish with “go ahead”.\n\n" +
+                    "• A reply is only sent when you say it and finish with “go ahead”, or while WhatsApp auto-reply is on " +
+                    "(“I'm studying for 2 hours, auto-reply, go ahead”): then each person who messages you on WhatsApp " +
+                    "(not groups) gets one automated reply, until it ends.\n\n" +
                     "On the next screen, turn on “VoxType replies”. You can turn it off there any time.")
                 .setPositiveButton("Continue") { _, _ -> ReplyListener.openSettings(this) }
                 .setNegativeButton("Not now", null)
@@ -1246,7 +1248,8 @@ class MainActivity : Activity(), DictationEngine.Listener {
                     "when the command runs; contacts are never stored or sent. You tap Call or Send yourself.\n" +
                     "• Replying to messages (optional, notification access): VoxType keeps only the sender's name and the " +
                     "reply button of recent message notifications, in memory. It never reads, stores or sends your messages; " +
-                    "it sends a reply only when you say one and finish with “go ahead”.\n" +
+                    "it sends a reply only when you say one and finish with “go ahead”, or one automated reply per person " +
+                    "while WhatsApp auto-reply is on.\n" +
                     "• Notes: kept on this phone only (never backed up) until you delete them. If AI cleanup is on, " +
                     "the note's text is sent to the AI provider you chose to fix grammar and rephrase it.\n" +
                     "• API keys and settings stay on this phone (not backed up) and go only to that provider.\n" +

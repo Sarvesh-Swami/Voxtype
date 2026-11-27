@@ -139,6 +139,26 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("commands_enabled", true)
         set(v) = sp.edit().putBoolean("commands_enabled", v).apply()
 
+    /** WhatsApp auto-reply ([AutoReply]): on until this time (epoch millis), 0 = off. */
+    var autoReplyUntil: Long
+        get() = sp.getLong("auto_reply_until", 0L)
+        set(v) = sp.edit().putLong("auto_reply_until", v).apply()
+
+    /** What the user is busy with ("studying"), used in the reply. */
+    var autoReplyReason: String
+        get() = str("auto_reply_reason")
+        set(v) = sp.edit().putString("auto_reply_reason", v).apply()
+
+    /** Started without an end time ("until I'm back"). */
+    var autoReplyOpenEnded: Boolean
+        get() = sp.getBoolean("auto_reply_open", false)
+        set(v) = sp.edit().putBoolean("auto_reply_open", v).apply()
+
+    /** Names already auto-replied to in this period (one reply per person). Names only, never messages. */
+    var autoReplied: List<String>
+        get() = str("auto_replied").split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+        set(v) = sp.edit().putString("auto_replied", v.joinToString("\n")).apply()
+
     /** The floating character (a [Characters] id): "classic" (free) or "maya" (premium). */
     var character: String
         get() = str("character", Characters.CLASSIC.id)

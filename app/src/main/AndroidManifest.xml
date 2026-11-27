@@ -97,6 +97,11 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
+        <!-- WhatsApp auto-reply: the Stop button and the end-time alarm (only this app's own PendingIntents). -->
+        <receiver
+            android:name=".AutoReplyReceiver"
+            android:exported="false" />
+
         <!-- Voice command "reply to Rahul saying …": replies through a message notification's reply box. Off until
              the user grants notification access (Wake word card, after an explanation). Keeps only chat names and
              reply actions in memory; never message text. -->

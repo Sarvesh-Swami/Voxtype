@@ -157,6 +157,48 @@ class VoiceCommandsTest {
         assertEquals(VoiceAction.WhatsApp("rahul sharma", "I'm late"), VoiceCommands.rules("send a WhatsApp to Rahul Sharma saying I'm late"))
     }
 
+    @Test fun autoReplyOn() {
+        assertEquals(VoiceAction.AutoReplyOn("studying", 120),
+            VoiceCommands.rules("I'm studying for the next 2 hours, auto reply"))
+        assertEquals(VoiceAction.AutoReplyOn("doing study", 120),
+            VoiceCommands.rules("I am busy doing study for 2 hours turn on auto reply"))
+        assertEquals(VoiceAction.AutoReplyOn("in a meeting", 90),
+            VoiceCommands.rules("I'm in a meeting for an hour and a half, auto-reply"))
+        assertEquals(VoiceAction.AutoReplyOn("driving", null), VoiceCommands.rules("auto reply I'm driving"))
+        assertEquals(VoiceAction.AutoReplyOn("at the gym", 45), VoiceCommands.rules("I'm at the gym for 45 minutes, set auto reply"))
+        // "until 5 pm": minutes from now to the next 5 pm
+        val until = VoiceCommands.rules("I'm busy in a meeting until 5 pm") as VoiceAction.AutoReplyOn
+        assertEquals("in a meeting", until.reason)
+        assertTrue(until.minutes != null && until.minutes!! in 1..(24 * 60))
+    }
+
+    @Test fun autoReplyOff() {
+        for (p in listOf("stop auto reply", "turn off the auto-reply", "I'm back", "i am back", "I'm free now")) {
+            assertEquals(p, VoiceAction.AutoReplyOff, VoiceCommands.rules(p))
+        }
+    }
+
+    @Test fun autoReplyMessageSpeaksForTheUser() {
+        assertEquals("This is an automated message: I'm busy studying right now and will reach out to you as soon as possible.",
+            AutoReply.message("studying"))
+        assertEquals("This is an automated message: I'm busy in a meeting right now and will reach out to you as soon as possible.",
+            AutoReply.message("busy in a meeting"))
+        assertEquals("This is an automated message: I'm busy right now and will reach out to you as soon as possible.",
+            AutoReply.message(""))
+    }
+
+    @Test fun aiAutoReply() {
+        assertEquals(VoiceAction.AutoReplyOn("studying", 120), VoiceCommands.parseAi("""{"action":"auto_reply","reason":"studying","minutes":120}"""))
+        assertEquals(VoiceAction.AutoReplyOn("driving", null), VoiceCommands.parseAi("""{"action":"auto_reply","reason":"driving","minutes":0}"""))
+        assertEquals(VoiceAction.AutoReplyOff, VoiceCommands.parseAi("""{"action":"auto_reply_off"}"""))
+    }
+
+    @Test fun timerStillWorksWithTheSharedDurationParser() {
+        assertEquals(VoiceAction.Timer(600), VoiceCommands.rules("set a timer for 10 minutes"))
+        assertEquals(5400, VoiceCommands.durationSeconds("for an hour and a half"))
+        assertEquals(0, VoiceCommands.durationSeconds("for a while"))
+    }
+
     @Test fun freeFormIsLeftToTheAi() {
         assertNull(VoiceCommands.rules("remind me to buy milk when I get home"))
         assertNull(VoiceCommands.rules("what's the weather like"))
