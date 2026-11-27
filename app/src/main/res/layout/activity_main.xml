@@ -370,7 +370,7 @@
                 <TextView
                     style="@style/Body"
                     android:layout_marginTop="10dp"
-                    android:text="Hands-free: while the bubble is on screen, say your wake word instead of tapping it. “Hey Voxy, take a note…” starts a note; anything else is dictated into the text box. Your phone recognises it offline; audio is never stored or sent." />
+                    android:text="Hands-free notes: while the bubble is on screen, say your wake word. You hear a chime and the character opens his laptop: say your note, then “save it”. Say nothing for 6 seconds and he goes back to sleep. Your phone recognises the wake word offline; audio is never stored or sent." />
 
                 <Switch
                     android:id="@+id/swWake"

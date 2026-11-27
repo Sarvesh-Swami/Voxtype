@@ -293,7 +293,7 @@ class MainActivity : Activity(), DictationEngine.Listener {
                 .setTitle("Listen for “${prefs.wakeName}”?")
                 .setMessage(
                     "While the floating bubble is on screen, VoxType keeps the microphone on and listens for your wake word. " +
-                        "Say it, and VoxType starts dictating as if you tapped the bubble (“${prefs.wakeName}, take a note” starts a note).\n\n" +
+                        "Say it, then your note, then “save it”. If you say nothing for 6 seconds, it goes back to listening.\n\n" +
                         "• Your phone's own offline speech recognition listens. Nothing is recorded, stored or sent until you say the wake word.\n" +
                         "• It stops while the bubble is hidden or the screen is off, and while you dictate.\n" +
                         "• Android shows the microphone indicator while it listens.\n" +

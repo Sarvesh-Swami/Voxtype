@@ -46,6 +46,10 @@ class BubbleService : Service(), DictationEngine.Listener {
         /** Listen for the wake word for a short while and only report what's heard (the app's Test button). */
         const val ACTION_WAKE_TEST = "app.speaker.dictate.WAKE_TEST"
         private const val WAKE_TEST_MS = 20_000L
+        /** After the wake word, the note goes back to sleep if nothing is said within this time. */
+        private const val WAKE_NOTE_SILENCE_MS = 6_000L
+        /** Gap between one recognizer letting go of the mic and the next one starting (the speech service is shared). */
+        private const val MIC_HANDOVER_MS = 600L
         /** Voice note ends by itself after this much silence (saved if it has words), or at this length. */
         private const val NOTE_SILENCE_MS = 45_000L
         private const val NOTE_MAX_MS = 15 * 60_000L
@@ -287,7 +291,10 @@ class BubbleService : Service(), DictationEngine.Listener {
         updateMediaState()
         getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification())
         MicTileService.requestUpdate(this)
-        if (state == DictationEngine.State.IDLE) mainHandler.post { swapCharacterIfIdle() }
+        if (state == DictationEngine.State.IDLE) {
+            micFreedAt = android.os.SystemClock.elapsedRealtime()
+            mainHandler.post { swapCharacterIfIdle() }
+        }
         updateWake()
     }
 
@@ -317,6 +324,8 @@ class BubbleService : Service(), DictationEngine.Listener {
     /** Why the wake word can't work on this phone (don't keep retrying); cleared when settings change. */
     private var wakeUnavailable: String? = null
     private val wakeRetry = Runnable { updateWake() }
+    /** When a recognizer last let go of the mic: the phone's speech service needs a moment before the next one. */
+    private var micFreedAt = 0L
 
     private val screenReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(c: Context?, i: Intent?) {
@@ -331,6 +340,7 @@ class BubbleService : Service(), DictationEngine.Listener {
     private fun setWakeHold(hold: Boolean) {
         if (wakeHeld == hold) return
         wakeHeld = hold
+        if (!hold) micFreedAt = android.os.SystemClock.elapsedRealtime()
         log("Wake word ${if (hold) "held: the app's own dictation needs the microphone" else "released by the app"}")
         updateWake()
     }
@@ -349,12 +359,18 @@ class BubbleService : Service(), DictationEngine.Listener {
             !screenOn() && !testing -> "screen off"
             locked() && !testing -> "phone locked (the bubble isn't on screen)"
             wakeHeld -> "the app's own dictation is using the microphone"
-            noteSession -> "a note is running"
+            noteSession || noteStarting -> "a note is running"
             processing -> "processing with AI"
             engine.state != DictationEngine.State.IDLE -> "a dictation is running"
             else -> null
         }
         if (why != null) { stopWake(why); return }
+        val wait = MIC_HANDOVER_MS - (android.os.SystemClock.elapsedRealtime() - micFreedAt)
+        if (wait > 0 && wake?.isRunning != true) {
+            mainHandler.removeCallbacks(wakeRetry)
+            mainHandler.postDelayed(wakeRetry, wait)
+            return
+        }
         val listener = wake ?: WakeListener(this, wakeEvents).also { wake = it }
         listener.start(prefs.wakeName)
         if (listener.isRunning && !wakeListening) {
@@ -382,18 +398,19 @@ class BubbleService : Service(), DictationEngine.Listener {
             wakeListening = false
             wakeFailures = 0
             val testing = android.os.SystemClock.elapsedRealtime() < wakeTestUntil
-            cue(NoteCue.WAKE)
-            bubble?.wake()
             if (testing) {
+                cue(NoteCue.WAKE)
+                bubble?.wake()
                 log("Wake word test: heard it")
                 toast("✓ Heard “${prefs.wakeName}”")
                 mainHandler.post { updateWake() }
                 return
             }
-            log("Wake word heard: starting dictation (${rest.length} chars said after it)")
+            micFreedAt = android.os.SystemClock.elapsedRealtime()
             if (engine.state != DictationEngine.State.IDLE || noteSession || processing) { updateWake(); return }
-            engine.startWith(rest)
-            if (engine.state == DictationEngine.State.IDLE) updateWake() // couldn't start: listen again
+            val words = WakePhrase.noteWords(rest)
+            log("Wake word heard: taking a note (${words.length} chars said after it)")
+            startNoteSession("wake word", words, fromWake = true)
         }
 
         override fun onPhrase(text: String, matched: Boolean) {
@@ -440,7 +457,67 @@ class BubbleService : Service(), DictationEngine.Listener {
         if (prefs.showBubble && Settings.canDrawOverlays(this)) addBubble()
     }
 
+    // ---- Comic speech balloon over the character's head ----
+
+    private var balloon: SpeechBalloonView? = null
+    private val hideBalloonLater = Runnable { hideBalloon() }
+
+    /** Shows [text] in a comic balloon over the character (replacing any shown); [hideAfterMs] > 0 hides it later. */
+    private fun showBalloon(text: String, hideAfterMs: Long = 0) {
+        val lpChar = params ?: return
+        if (bubble == null) return
+        mainHandler.removeCallbacks(hideBalloonLater)
+        val view = balloon ?: SpeechBalloonView(this).also { v ->
+            val lp = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT
+            ).apply { gravity = Gravity.TOP or Gravity.START; x = lpChar.x; y = lpChar.y }
+            v.text = text
+            v.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            if (runCatching { wm.addView(v, lp) }.onFailure { e -> log("Balloon addView failed: $e") }.isFailure) return
+            balloon = v
+            v.scaleX = 0.3f; v.scaleY = 0.3f; v.alpha = 0f
+            v.post {
+                v.pivotX = if (v.tailX >= 0) v.tailX else v.width / 2f
+                v.pivotY = v.height.toFloat()
+                v.animate().scaleX(1f).scaleY(1f).alpha(1f).rotation(-3f).setDuration(260)
+                    .setInterpolator(android.view.animation.OvershootInterpolator(2.2f)).start()
+            }
+        }
+        view.text = text
+        moveBalloon()
+        log("Balloon: $text")
+        if (hideAfterMs > 0) mainHandler.postDelayed(hideBalloonLater, hideAfterMs)
+    }
+
+    /** Keeps the balloon over the character's head (after drags and text changes). */
+    private fun moveBalloon() {
+        val v = balloon ?: return
+        val lpChar = params ?: return
+        val lp = v.layoutParams as? WindowManager.LayoutParams ?: return
+        v.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        val bw = v.measuredWidth; val bh = v.measuredHeight
+        val (sw, _) = screenSize()
+        val headX = lpChar.x + dp(bubbleWdp) / 2
+        lp.x = (headX - bw / 2).coerceIn(dp(4), (sw - bw - dp(4)).coerceAtLeast(dp(4)))
+        lp.y = (lpChar.y - bh + dp(8)).coerceAtLeast(dp(24))
+        v.tailX = (headX - lp.x).toFloat()
+        runCatching { wm.updateViewLayout(v, lp) }
+    }
+
+    private fun hideBalloon() {
+        mainHandler.removeCallbacks(hideBalloonLater)
+        val v = balloon ?: return
+        balloon = null
+        v.animate().cancel()
+        runCatching { wm.removeView(v) }
+    }
+
     private fun removeBubble() {
+        hideBalloon()
         hideCard()
         hideNoteCard()
         hideMenu()
@@ -936,6 +1013,21 @@ class BubbleService : Service(), DictationEngine.Listener {
 
     private enum class NoteEnd { NONE, SAVE, CANCEL }
     private var noteSession = false
+    /** Between asking for a note and its microphone opening (the wake word must not take the mic meanwhile). */
+    private var noteStarting = false
+    /** This note was started by the wake word (it goes back to sleep if nothing is said). */
+    private var wakeNote = false
+    private var noteHeard = false
+    /** Ended because nothing was said after the wake word. */
+    private var noteQuiet = false
+    private val wakeNoteSilence = Runnable {
+        if (noteSession && !noteHeard && noteEnd == NoteEnd.NONE) {
+            log("Wake word note: nothing said within ${WAKE_NOTE_SILENCE_MS / 1000} s; going back to sleep")
+            noteQuiet = true
+            noteEnd = NoteEnd.CANCEL
+            engine.stopIfActive("nothing said after the wake word")
+        }
+    }
     private var noteEnd = NoteEnd.NONE
     private val noteText = StringBuilder()
     private var noteLastSpeech = 0L
@@ -945,7 +1037,7 @@ class BubbleService : Service(), DictationEngine.Listener {
     private var noteCardLive: TextView? = null
     private var noteCardParams: WindowManager.LayoutParams? = null
 
-    private fun startNoteSession(why: String) {
+    private fun startNoteSession(why: String, words: String = "", fromWake: Boolean = false) {
         hideMenu()
         when {
             noteSession -> { toast("Already taking a note. Say “save it” when you're done"); return }
@@ -953,9 +1045,23 @@ class BubbleService : Service(), DictationEngine.Listener {
             processing -> { toast("Still processing with AI…"); return }
         }
         log("Voice note requested ($why)")
-        cue(NoteCue.START)
-        // Start listening just after the beep, so the recognizer doesn't hear it.
-        mainHandler.postDelayed({ if (engine.state == DictationEngine.State.IDLE) engine.startNote() }, 350)
+        wakeNote = fromWake
+        noteStarting = true
+        stopWake("a note is starting")
+        cue(if (fromWake) NoteCue.WAKE else NoteCue.START)
+        if (fromWake) {
+            // Laptop open and the balloon right away; the mic opens once the chime is over.
+            bubble?.wake()
+            bubble?.mode = CharacterBubble.Mode.LISTENING
+            showBalloon("Taking a note…")
+        }
+        // Start listening just after the sound, so the recognizer doesn't hear it (and, after the wake word, once
+        // the phone's speech service has let go of the wake listener).
+        mainHandler.postDelayed({
+            noteStarting = false
+            if (engine.state == DictationEngine.State.IDLE && !noteSession) engine.startNote(words)
+            if (engine.state == DictationEngine.State.IDLE && !noteSession) { wakeNote = false; hideBalloon(); renderBubble(); updateWake() }
+        }, if (fromWake) MIC_HANDOVER_MS else 350L)
     }
 
     private fun noteStarted() {
@@ -964,7 +1070,13 @@ class BubbleService : Service(), DictationEngine.Listener {
         noteStartedAt = android.os.SystemClock.elapsedRealtime()
         noteLastSpeech = noteStartedAt
         noteActive = true
-        log("Voice note started: say \"save it\" to save, \"cancel the note\" to discard")
+        log("Voice note started: say \"save it\" to save, \"cancel the note\" to discard" +
+            if (wakeNote) " (from the wake word: ends if nothing is said within ${WAKE_NOTE_SILENCE_MS / 1000} s)" else "")
+        noteHeard = false
+        noteQuiet = false
+        showBalloon("Taking a note…")
+        mainHandler.removeCallbacks(wakeNoteSilence)
+        if (wakeNote) mainHandler.postDelayed(wakeNoteSilence, WAKE_NOTE_SILENCE_MS)
         showNoteCard()
         mainHandler.removeCallbacks(noteWatch)
         mainHandler.postDelayed(noteWatch, 5000)
@@ -973,6 +1085,7 @@ class BubbleService : Service(), DictationEngine.Listener {
 
     private fun onNoteWords(phrase: String, isFinal: Boolean) {
         bubble?.nudge()
+        if (phrase.isNotBlank()) noteHeard = true
         noteLastSpeech = android.os.SystemClock.elapsedRealtime()
         if (noteEnd != NoteEnd.NONE) return // the note is already ending; ignore words after the command
         if (!isFinal) {
@@ -1040,17 +1153,28 @@ class BubbleService : Service(), DictationEngine.Listener {
     /** The note session ended (engine idle): save, discard or report an empty note. */
     private fun noteFinished() {
         mainHandler.removeCallbacks(noteWatch)
+        mainHandler.removeCallbacks(wakeNoteSilence)
         val text = noteText.toString().trim()
         val end = noteEnd
+        val quiet = noteQuiet
+        noteQuiet = false
+        wakeNote = false
         noteSession = false
         noteActive = false
         noteEnd = NoteEnd.NONE
         noteText.setLength(0)
         hideNoteCard()
         when {
-            end == NoteEnd.CANCEL -> { log("Voice note discarded (${text.length} chars)"); cue(NoteCue.CANCEL); toast("Note discarded") }
-            text.isEmpty() -> { log("Voice note had no words; nothing saved"); cue(NoteCue.CANCEL); toast("Nothing to save: no words in the note") }
-            else -> saveNote(text, "session ended (${end.name.lowercase()})")
+            quiet -> { Chime.sleep(); showBalloon("Zzz…", hideAfterMs = 1_200) }
+            end == NoteEnd.CANCEL -> {
+                log("Voice note discarded (${text.length} chars)"); cue(NoteCue.CANCEL); toast("Note discarded")
+                showBalloon("Scrapped!", hideAfterMs = 1_200)
+            }
+            text.isEmpty() -> {
+                log("Voice note had no words; nothing saved"); cue(NoteCue.CANCEL); toast("Nothing to save: no words in the note")
+                hideBalloon()
+            }
+            else -> { saveNote(text, "session ended (${end.name.lowercase()})"); showBalloon("Saved! ✓", hideAfterMs = 1_500) }
         }
         NoteTileService.requestUpdate(this)
     }
@@ -1075,7 +1199,8 @@ class BubbleService : Service(), DictationEngine.Listener {
 
     /** A short beep and vibration, so the user knows what happened with the screen off or locked. */
     private fun cue(kind: NoteCue) {
-        if (kind != NoteCue.WAKE) runCatching { // no sound for WAKE: the microphone opens right away
+        if (kind == NoteCue.WAKE) Chime.wake() // the microphone opens after it
+        else runCatching {
             val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 80)
             val (tone, ms) = when (kind) {
                 NoteCue.WAKE, NoteCue.START -> android.media.ToneGenerator.TONE_PROP_BEEP to 150
@@ -1485,7 +1610,7 @@ class BubbleService : Service(), DictationEngine.Listener {
                         lp.x = startX + dx.toInt()
                         lp.y = startY + dy.toInt()
                         wm.updateViewLayout(v, lp)
-                        moveCard(); moveNoteCard()
+                        moveCard(); moveNoteCard(); moveBalloon()
                     }
                 }
                 MotionEvent.ACTION_UP -> {
@@ -1504,7 +1629,7 @@ class BubbleService : Service(), DictationEngine.Listener {
                             val rawX = lp.x; val rawY = lp.y
                             clampOnScreen(lp, v.width, v.height, snap = true)
                             wm.updateViewLayout(v, lp)
-                            moveCard(); moveNoteCard()
+                            moveCard(); moveNoteCard(); moveBalloon()
                             prefs.bubbleX = lp.x; prefs.bubbleY = lp.y
                             log("Bubble dragged to x=$rawX y=$rawY -> docked at x=${lp.x} y=${lp.y} (${heldMs}ms)")
                         }

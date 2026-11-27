@@ -109,8 +109,14 @@ The public website is a separate repo: `D:\Projects\speaker-website` (GitHub Pag
   `DictationEngine.micHook` / `BubbleService.holdWake`). It runs the phone's ON-DEVICE `SpeechRecognizer` on its own
   `MicPipe` (Android 13+ audio source, segmented session; no beeps, nothing leaves the phone) and fuzzy-matches the
   transcript (`WakePhrase.find`: "hey" ~ hi/a/okay, name by rough sound-alike + edit distance, so "hey foxy/boxy/proxy"
-  count). On a match it frees the mic, vibrates (no beep), and calls `DictationEngine.startWith(rest)`: like a bubble
-  tap with the words said after the wake word as the first phrase ("Hey Voxy, take a note…" = note). Logs: `Speaker.wake`.
+  count). On a match it frees the mic and starts a VOICE NOTE (`startNoteSession(fromWake = true)`): `Chime.wake()`
+  (synthesized rising chime) + vibration, the character goes LISTENING (laptop open) and a comic `SpeechBalloonView`
+  ("Taking a note…", `showBalloon`/`moveBalloon`, follows drags) pops over his head. The engine starts after
+  `MIC_HANDOVER_MS` (600 ms): the phone's speech service is shared, and starting a recognizer while the previous one is
+  still closing gives SERVER_DISCONNECTED (the engine now retries that as is instead of falling back). Words said after
+  the wake word seed the note (`WakePhrase.noteWords` drops a leading "take a note", also misheard "taken out").
+  Nothing said within `WAKE_NOTE_SILENCE_MS` (6 s) = cancelled quietly, `Chime.sleep()`, balloon "Zzz…". "save it" =
+  saved, balloon "Saved! ✓". Logs: `Speaker.wake`, `Balloon:`.
   History: a sherpa-onnx keyword spotter (25 Nov, 18 MB native lib) never detected the wake word on the user's phone
   and was dropped; don't bring it back.
 - Characters (`Characters.kt`): `CharacterBubble` is the bubble API (mode/speaking/faceLeft/nudge/wake) that

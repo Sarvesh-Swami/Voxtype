@@ -122,6 +122,8 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
     private var lastBuiltinEventAt = 0L
     private var builtinErrorStreak = 0
     private var builtinRestarts = 0
+    // SERVER_DISCONNECTED right after another recognizer let go (the wake word): the speech service was still busy.
+    private var disconnectRetries = 0
     private var ignoreLanguage = false
     private var segmentedSupported: Boolean? = null // for the recognizer currently in use; null = not known yet
     private var segmentedDefault: Boolean? = null   // remembered for the default (cloud) recognizer
@@ -217,21 +219,14 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
         }
     }
 
-    /** Starts a voice-note session (nothing is typed; see [noteMode]). Ignored unless idle. */
-    fun startNote() {
-        Log.i(tag, "startNote() in state=$state")
+    /**
+     * Starts a voice-note session (nothing is typed; see [noteMode]). Ignored unless idle. [words] (said right after
+     * the wake word) become the note's first phrase.
+     */
+    fun startNote(words: String = "") {
+        Log.i(tag, "startNote(${words.length} chars) in state=$state")
         if (state != State.IDLE) return
         noteNext = true
-        start()
-    }
-
-    /**
-     * Starts a session as if the bubble was tapped, with [words] (said right after the wake word) as its first
-     * phrase: "take a note …" makes it a voice note, anything else is typed (or drafted) like dictation.
-     */
-    fun startWith(words: String) {
-        Log.i(tag, "startWith(${words.length} chars) in state=$state")
-        if (state != State.IDLE) return
         start()
         if (state == State.RECORDING && words.isNotBlank()) emitFinal(words, "words after the wake word")
     }
@@ -298,6 +293,7 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
         heldPartial = ""
         builtinErrorStreak = 0
         builtinRestarts = 0
+        disconnectRetries = 0
         partialCount = 0
         ignoreLanguage = false
         Log.i(tag, "SESSION $session START stt=${provider.id} model=${prefs.sttModel(provider)} " +
@@ -900,6 +896,15 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
             Log.i(tag, "Built-in: onError $error ($name) active=$builtinActive streak=$builtinErrorStreak segmented=$segmentedSupported")
             if (!builtinActive) { finishAfterQueue(); return }
             val silence = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+            if (error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED && !gotResultFromRecognizer && disconnectRetries < 3) {
+                // Usually the phone's speech service is still closing the previous recognizer (the wake word's).
+                // That says nothing about what this phone supports: retry as is, don't fall back.
+                disconnectRetries++
+                Log.w(tag, "Built-in: speech service disconnected before any result (retry $disconnectRetries); retrying the same setup")
+                settleLivePhrase("service disconnected")
+                restartBuiltin(400L * disconnectRetries, "service disconnected", recreate = true)
+                return
+            }
             if (usingAudioSource && !gotResultFromRecognizer && !silence && error != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
                 audioSourceSupported = false
                 Log.w(tag, "Built-in: recognizer rejected the app's audio stream ($name); falling back to recognizer-owned mic")

@@ -19,8 +19,9 @@ until you tap again or leave the text field.
   Pick a preset, or write and save your own prompts, and switch them from the app or the bubble's menu.
 - **Voice notes**: tap the bubble and start with "take a note" (or tap *Take a note* in the app, bubble menu,
   notification or Quick Settings tile), speak, and say "save it". The note is cleaned up by AI (grammar, clear and concise) and your original words are kept.
-- **Wake word** (optional): while the bubble is on screen, say "Hey Voxy" (or your own wake word) instead of tapping
-  it. "Hey Voxy, take a note…" starts a note. Recognised offline by the phone; audio is never stored or sent.
+- **Wake word** (optional): while the bubble is on screen, say "Hey Voxy" (or your own wake word). A chime plays, the
+  character opens his laptop with a "Taking a note…" balloon: say your note, then "save it". Silence for 6 s = back to
+  sleep. Recognised offline by the phone; audio is never stored or sent.
 - **No account, no servers, no ads, no analytics.** Your keys and settings stay on your phone.
 
 ## Speech engines (bring your own key)

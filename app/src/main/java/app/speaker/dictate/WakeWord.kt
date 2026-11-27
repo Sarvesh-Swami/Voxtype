@@ -73,6 +73,19 @@ object WakePhrase {
         return distance(a, b) <= allowed
     }
 
+    // "take a note" as the recognizer sometimes writes it after the wake word ("taken out", "tekan out", "take a not").
+    private val misheardNote = Regex(
+        "(?i)^\\s*(?:(?:taken|tekan|takin)\\s+(?:a\\s+|an\\s+)?(?:notes?|out|not|nut|knot)|" +
+            "(?:take|took|make)\\s+(?:a|an)\\s+(?:notes?|not|nut|knot)|take\\s+notes?|takeout)(?![a-z])[\\s,.:;!?-]*"
+    )
+
+    /** The note's words from what was said after the wake word, without a leading "take a note" (the wake word already means that). */
+    fun noteWords(rest: String): String {
+        NoteCommands.noteStart(rest)?.let { return it }
+        misheardNote.find(rest)?.let { return rest.substring(it.range.last + 1).trim() }
+        return rest.trim()
+    }
+
     /** One match: [rest] = the original words after the wake word (what the user went on to say). */
     data class Match(val rest: String)
 
