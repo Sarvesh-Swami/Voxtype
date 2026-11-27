@@ -142,6 +142,63 @@ class MainActivity : Activity(), DictationEngine.Listener {
         setupNotes()
         setupWake()
         setupCharacters()
+        setupSaveButtons()
+    }
+
+    /**
+     * Text fields save by themselves when the screen is left, but a visible Save is reassuring: each field gets a
+     * Save button that appears as soon as its text differs from what's saved, and disappears once saved.
+     */
+    private fun setupSaveButtons() {
+        addSaveButton(edtSttModel, { prefs.sttModel(shownStt) }) { prefs.setSttModel(shownStt, it); true }
+        addSaveButton(edtLanguage, { prefs.language }) { prefs.language = it; true }
+        addSaveButton(edtLlmModel, { prefs.llmModel(shownLlm) }) { prefs.setLlmModel(shownLlm, it); true }
+        addSaveButton(edtPrompt, { prefs.polishPrompt }) { prefs.polishPrompt = it; refreshPromptLabel(); true }
+        addSaveButton(edtCustomUrl, { prefs.customBaseUrl }) { prefs.customBaseUrl = it; true }
+        keyFields.forEach { (vendor, field) ->
+            addSaveButton(field, { prefs.apiKey(vendor) }) { prefs.setApiKey(vendor, it); true }
+        }
+        if (BuildConfig.DEV_TOOLS) addSaveButton(edtLogUrl, { prefs.logUrlField }) {
+            prefs.logUrl = it; RemoteLog.setUrl(prefs.logUrl); true
+        }
+    }
+
+    /**
+     * Puts a Save button under [field]. It shows while the text differs from [saved] (and the field is visible);
+     * tapping it calls [save] (false = not saved, e.g. invalid), then shows what was actually stored.
+     */
+    private fun addSaveButton(field: EditText, saved: () -> String, save: (String) -> Boolean) {
+        val parent = field.parent as? LinearLayout ?: return
+        val btn = Button(this, null, 0, R.style.ButtonTonal).apply {
+            text = "Save"; isAllCaps = false; visibility = View.GONE
+        }
+        parent.addView(btn, parent.indexOfChild(field) + 1,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)).apply {
+                topMargin = dp(8); gravity = android.view.Gravity.END
+            })
+        fun refresh() {
+            val changed = field.text.toString().trim() != saved().trim()
+            btn.visibility = if (changed && field.visibility == View.VISIBLE) View.VISIBLE else View.GONE
+        }
+        field.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+            override fun afterTextChanged(s: android.text.Editable?) = refresh()
+        })
+        btn.setOnClickListener {
+            if (!save(field.text.toString())) { refresh(); return@setOnClickListener }
+            // Show what was stored (a setting may trim the text or fall back to a default).
+            val stored = saved()
+            if (field.text.toString() != stored) field.setText(stored)
+            field.clearFocus()
+            getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                .hideSoftInputFromWindow(field.windowToken, 0)
+            ui("Saved a setting from its Save button")
+            toast("Saved")
+            BubbleService.refresh(this)
+            refresh()
+        }
+        refresh()
     }
 
     /**
@@ -272,6 +329,7 @@ class MainActivity : Activity(), DictationEngine.Listener {
             return true
         }
         name.setOnEditorActionListener { v, _, _ -> saveName(); v.clearFocus(); false }
+        addSaveButton(name, { prefs.wakeName }) { saveName() }
         name.setOnFocusChangeListener { _, focused -> if (!focused) saveName() }
 
         sw.setOnCheckedChangeListener { _, on ->
