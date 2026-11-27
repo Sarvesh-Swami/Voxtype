@@ -1039,7 +1039,7 @@ class BubbleService : Service(), DictationEngine.Listener {
     /** Ended because nothing was said after the wake word. */
     private var noteQuiet = false
     private val wakeNoteSilence = Runnable {
-        if (noteSession && !noteHeard && noteEnd == NoteEnd.NONE) {
+        if (noteSession && !noteHeard && !noteCardEditing && noteEnd == NoteEnd.NONE) {
             log("Wake word note: nothing said within ${WAKE_NOTE_SILENCE_MS / 1000} s; going back to sleep")
             noteQuiet = true
             noteEnd = NoteEnd.CANCEL
@@ -1051,7 +1051,13 @@ class BubbleService : Service(), DictationEngine.Listener {
     private var noteLastSpeech = 0L
     private var noteStartedAt = 0L
     private var noteCard: LinearLayout? = null
-    private var noteCardText: TextView? = null
+    private var noteCardText: EditText? = null
+    private var noteCardHelp: TextView? = null
+    private var noteCardGo: TextView? = null
+    /** The user is typing in the note card (it has the keyboard). */
+    private var noteCardEditing = false
+    /** Set while the code (not the user) changes the card's text. */
+    private var noteCardSyncing = false
     private var noteCardTitle: TextView? = null
     private var noteCardLive: TextView? = null
     private var noteCardParams: WindowManager.LayoutParams? = null
@@ -1154,21 +1160,16 @@ class BubbleService : Service(), DictationEngine.Listener {
             // "… go ahead" at the end: run everything said so far as a command.
             if (wakeKind == WakeKind.UNDECIDED) CommandWords.beforeGoAhead(phrase)?.let { before ->
                 val sep = if (noteText.isNotEmpty() && before.isNotEmpty()) " " else ""
+                finishNoteEditing()
                 runVoiceCommand((noteText.toString() + sep + before).trim())
                 return
             }
         }
         val command = NoteCommands.find(phrase)
         val words = command?.before ?: phrase
-        if (words.isNotBlank()) {
-            val sep = if (noteText.isNotEmpty() && !noteText.last().isWhitespace() && words.first() !in ".,!?;:)") " " else ""
-            noteText.append(sep).append(words)
-        }
+        appendNoteWords(words)
         updateNoteCard()
-        if (wakeKind == WakeKind.UNDECIDED && command == null) {
-            // Show what would happen, so the user knows to finish with "go ahead".
-            VoiceCommands.rules(noteText.toString())?.let(VoiceCommands::preview)?.let { showBalloon("$it · say “go ahead”") }
-        }
+        if (wakeKind == WakeKind.UNDECIDED && command == null) previewCommand()
         if (command != null) {
             log("Voice note: heard the ${command.command} command (note ${noteText.length} chars)")
             noteEnd = if (command.command == NoteCommands.Command.SAVE) NoteEnd.SAVE else NoteEnd.CANCEL
@@ -1231,6 +1232,7 @@ class BubbleService : Service(), DictationEngine.Listener {
             if (!noteSession || engine.state != DictationEngine.State.RECORDING) return
             val now = android.os.SystemClock.elapsedRealtime()
             when {
+                noteCardEditing -> mainHandler.postDelayed(this, 5000) // typing: never cut off mid-edit
                 now - noteLastSpeech > NOTE_SILENCE_MS -> {
                     log("Voice note: ${NOTE_SILENCE_MS / 1000} s of silence; ending it")
                     endNote(save = true, why = "long silence")
@@ -1349,15 +1351,41 @@ class BubbleService : Service(), DictationEngine.Listener {
             setTextColor(0xFFFFD23F.toInt())
             typeface = android.graphics.Typeface.DEFAULT_BOLD
         }
-        val body = TextView(this).apply {
+        // Editable, like the AI draft card: tap the text to type; spoken words keep being added at the end.
+        val body = EditText(this).apply {
             setTextColor(0xFFFFFFFF.toInt())
             textSize = 15f
-            maxLines = 6
-            ellipsize = android.text.TextUtils.TruncateAt.START // newest words stay visible
-            maxWidth = w
-            hint = "Speak… your note appears here"
+            hint = "Speak… your words appear here"
             setHintTextColor(0x80FFFFFF.toInt())
+            background = null
             setPadding(0, dp(6), 0, 0)
+            gravity = Gravity.TOP or Gravity.START
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            maxLines = 6 // after inputType (which resets it); longer text scrolls inside the card
+            isVerticalScrollBarEnabled = true
+            layoutParams = LinearLayout.LayoutParams(w, LinearLayout.LayoutParams.WRAP_CONTENT)
+            setText(noteText)
+        }
+        body.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+            override fun afterTextChanged(e: android.text.Editable?) {
+                if (noteCardSyncing) return
+                // The user typed: the card's text is now the note / command. Typing counts as activity, so the
+                // wake session's "nothing said" and long-silence stops don't fire while someone is editing.
+                noteText.setLength(0); noteText.append(e?.toString().orEmpty())
+                noteHeard = true
+                noteLastSpeech = android.os.SystemClock.elapsedRealtime()
+                if (wakeKind == WakeKind.UNDECIDED) previewCommand()
+            }
+        })
+        val taps = android.view.GestureDetector(this, object : android.view.GestureDetector.SimpleOnGestureListener() {
+            override fun onSingleTapUp(e: MotionEvent): Boolean { startNoteEditing(); return false }
+        })
+        body.setOnTouchListener { _, e -> taps.onTouchEvent(e); false }
+        body.setOnClickListener { startNoteEditing() }
+        body.setOnKeyListener { _, code, ev ->
+            if (code == KeyEvent.KEYCODE_BACK && ev.action == KeyEvent.ACTION_UP && noteCardEditing) { finishNoteEditing(); true } else false
         }
         val live = TextView(this).apply {
             setTextColor(0xB3FFFFFF.toInt())
@@ -1369,7 +1397,7 @@ class BubbleService : Service(), DictationEngine.Listener {
             visibility = View.GONE
         }
         val help = TextView(this).apply {
-            text = "Say “save it” to save, or “cancel the note”"
+            text = noteHelpText()
             textSize = 12f
             setTextColor(0xFF8AB4F8.toInt())
             maxWidth = w
@@ -1379,8 +1407,14 @@ class BubbleService : Service(), DictationEngine.Listener {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
             setPadding(0, dp(8), 0, 0)
-            addView(chip("✕ Cancel", false) { endNote(save = false, why = "Cancel button") })
-            addView(chip("💾 Save", true) { endNote(save = true, why = "Save button") })
+            addView(chip("✕ Cancel", false) { finishNoteEditing(); endNote(save = false, why = "Cancel button") })
+            addView(chip("💾 Save", wakeKind != WakeKind.UNDECIDED) { finishNoteEditing(); endNote(save = true, why = "Save button") })
+            // Commands: run the card's text, as edited, like saying "go ahead".
+            addView(chip("▶ Go ahead", true) {
+                finishNoteEditing()
+                log("Card: Go ahead tapped")
+                runVoiceCommand(noteText.toString().trim())
+            }.also { go -> noteCardGo = go; go.visibility = if (wakeKind == WakeKind.UNDECIDED) View.VISIBLE else View.GONE })
         }
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1392,28 +1426,97 @@ class BubbleService : Service(), DictationEngine.Listener {
             }
             elevation = dp(4).toFloat()
             addView(title); addView(body); addView(live); addView(help); addView(row)
+            // A touch anywhere else ends editing and hands the keyboard back to the app underneath.
+            setOnTouchListener { _, e -> if (e.actionMasked == MotionEvent.ACTION_OUTSIDE) finishNoteEditing(); false }
         }
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            // Not focusable until the text is tapped, so the app underneath keeps its keyboard.
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.START }
+        ).apply { gravity = Gravity.TOP or Gravity.START; softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN }
         runCatching { wm.addView(layout, lp) }
             .onSuccess {
                 noteCard = layout; noteCardText = body; noteCardLive = live; noteCardParams = lp; noteCardTitle = title
+                noteCardHelp = help
                 updateNoteCard()
             }
             .onFailure { log("Note card could not be shown: $it") }
     }
 
     private fun updateNoteCard() {
-        noteCardText?.text = noteText.toString()
+        val ed = noteCardText
+        if (ed != null && !noteCardEditing && ed.text.toString() != noteText.toString()) {
+            noteCardSyncing = true
+            ed.setText(noteText)
+            ed.setSelection(ed.length())
+            noteCardSyncing = false
+        }
+        noteCardHelp?.text = noteHelpText()
+        noteCardGo?.visibility = if (wakeKind == WakeKind.UNDECIDED) View.VISIBLE else View.GONE
         moveNoteCard()
+    }
+
+    private fun noteHelpText() = if (wakeKind == WakeKind.UNDECIDED)
+        "Say a command and “go ahead”, or “save it” for a note. Tap the text to edit."
+    else "Say “save it” to save, or “cancel the note”. Tap the text to edit."
+
+    /** Adds spoken [words] to the note (into the card's text if the user is editing it, at the end). */
+    private fun appendNoteWords(words: String) {
+        if (words.isBlank()) return
+        val sep = if (noteText.isNotEmpty() && !noteText.last().isWhitespace() && words.first() !in ".,!?;:)") " " else ""
+        val ed = noteCardText
+        if (noteCardEditing && ed != null) {
+            ed.text.append(sep + words) // the text watcher copies it into noteText
+        } else {
+            noteText.append(sep).append(words)
+        }
+    }
+
+    /** The balloon shows what a command would do, so the user knows to finish with "go ahead". */
+    private fun previewCommand() {
+        VoiceCommands.rules(noteText.toString())?.let(VoiceCommands::preview)?.let { showBalloon("$it · say “go ahead”") }
+    }
+
+    private fun startNoteEditing() {
+        if (noteCardEditing) return
+        val c = noteCard ?: return
+        val lp = noteCardParams ?: return
+        noteCardEditing = true
+        noteHeard = true
+        noteLastSpeech = android.os.SystemClock.elapsedRealtime()
+        log("Note card: editing (card takes the keyboard)")
+        lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        lp.y = lp.y.coerceAtMost(screenSize().second * 45 / 100 - c.height).coerceAtLeast(dp(24))
+        runCatching { wm.updateViewLayout(c, lp) }
+        noteCardText?.let { ed ->
+            ed.requestFocus()
+            ed.postDelayed({ getSystemService(InputMethodManager::class.java).showSoftInput(ed, 0) }, 150)
+        }
+    }
+
+    private fun finishNoteEditing() {
+        if (!noteCardEditing) return
+        noteCardEditing = false
+        log("Note card: editing done")
+        noteCardText?.let { ed ->
+            getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(ed.windowToken, 0)
+            ed.clearFocus()
+        }
+        val c = noteCard
+        val lp = noteCardParams
+        if (c != null && lp != null) {
+            lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            runCatching { wm.updateViewLayout(c, lp) }
+        }
+        updateNoteCard()
     }
 
     /** Beside the bubble, on the side facing the middle of the screen (same place as the AI draft card). */
     private fun moveNoteCard() {
+        if (noteCardEditing) return // stays where the keyboard can't cover it
         val c = noteCard ?: return
         val lp = noteCardParams ?: return
         val bp = params ?: return
@@ -1429,8 +1532,13 @@ class BubbleService : Service(), DictationEngine.Listener {
     }
 
     private fun hideNoteCard() {
+        if (noteCardEditing) {
+            noteCardEditing = false
+            noteCardText?.let { getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(it.windowToken, 0) }
+        }
         noteCard?.let { runCatching { wm.removeView(it) } }
         noteCard = null; noteCardText = null; noteCardLive = null; noteCardParams = null; noteCardTitle = null
+        noteCardHelp = null; noteCardGo = null
     }
 
     private fun openNotes() {
