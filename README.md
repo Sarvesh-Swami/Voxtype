@@ -6,6 +6,30 @@ text field you're in: chats, email, notes, even terminals like Termux. Tap again
 Dictation is **continuous**: one tap starts it, and it keeps typing as you speak, pauses included,
 until you tap again or leave the text field.
 
+## Run it in one command (web prototype)
+
+VoxType is an Android app (`app/`). For judging, `web/` holds a web prototype of the same experience that runs
+anywhere with Docker:
+
+```bash
+docker compose up --build
+```
+
+Then open **http://localhost:3000** in **Chrome or Edge** and allow the microphone. No keys or `.env` needed:
+
+- **Dictation:** tap the mic or the character and talk (English, Hindi, Hinglish); words are typed live.
+- **Voice notes:** "take a note … save it".
+- **Wake word:** turn on *Listen for "Hey Voxy"*, then say "Hey Voxy" followed by a note or a command.
+- **Voice commands ending in "go ahead":** say them or type them. Timers, alarms, search, maps, YouTube and
+  calendar really run in the browser; phone-only actions show what the phone would do.
+- **WhatsApp auto-reply and roast mode:** try them in the pretend chat.
+
+AI features (rewrite, note tidying, AI command understanding, AI roasts) show "key not set" until you add a key:
+copy `.env.example` to `.env`, fill in `AI_PROVIDER` and `AI_API_KEY`, and run the command again. Without a key,
+roasts use built-in lines.
+
+Without Docker: `cd web && npm start` (Node 20+). Tests: `cd web && npm test`.
+
 ## Features
 
 - **Floating character** over every app: a little guy leaning on the screen edge. Tap = start/stop,

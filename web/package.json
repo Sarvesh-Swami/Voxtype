@@ -1,0 +1,12 @@
+{
+  "name": "voxtype-web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "VoxType web prototype: voice typing, AI rewrite, voice notes, wake word, voice commands and WhatsApp auto-reply in the browser.",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/*.test.mjs"
+  }
+}

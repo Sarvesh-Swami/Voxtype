@@ -20,3 +20,9 @@ keystore/
 
 # Maya source art (the owner's licensed originals): kept local, never committed
 maya asset/
+
+# Local secrets for the web prototype (copy .env.example to .env); never commit
+.env
+.env.*
+!.env.example
+web/node_modules/
