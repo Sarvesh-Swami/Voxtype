@@ -1,26 +1,36 @@
 <resources>
-    <!-- Brand: vibrant violet -> blue gradient -->
-    <color name="brand_start">#FF8B5CF6</color>
-    <color name="brand_end">#FF3B82F6</color>
-    <color name="brand">#FF7C3AED</color>
-    <color name="brand_tonal">#1F7C3AED</color>
-    <color name="on_brand">#FFFFFFFF</color>
+    <!-- Same palette as the website (speaker-website/assets/style.css): bold art-poster look, ink outlines,
+         hard shadows, flat bright colours on warm paper. -->
+    <color name="ink">#FF111111</color>
+    <color name="paper">#FFFFF6E5</color>
+    <color name="white">#FFFFFFFF</color>
+    <color name="yellow">#FFFFD23F</color>
+    <color name="pink">#FFFF5CA8</color>
+    <color name="blue">#FF3D5AFE</color>
+    <color name="lime">#FFB6F25A</color>
+    <color name="orange">#FFFF7A1A</color>
+    <color name="purple">#FF8B5CF6</color>
+    <color name="mint">#FF4CE0B3</color>
 
-    <!-- States -->
-    <color name="recording_start">#FFFF5C7A</color>
-    <color name="recording_end">#FFF43F5E</color>
-    <color name="working">#FFF59E0B</color>
-    <color name="success">#FF10B981</color>
-    <color name="success_tonal">#1F10B981</color>
-    <color name="warning">#FFF59E0B</color>
-    <color name="warning_tonal">#1FF59E0B</color>
+    <!-- Roles used by the code (names kept so nothing else changes). -->
+    <color name="brand">#FF3D5AFE</color>
+    <color name="brand_tonal">#1F3D5AFE</color>
+    <color name="on_brand">#FF111111</color>
+    <color name="brand_start">#FFFFD23F</color>
+    <color name="brand_end">#FFFFD23F</color>
+    <color name="recording_start">#FFFF5CA8</color>
+    <color name="recording_end">#FFFF5CA8</color>
+    <color name="working">#FFFF7A1A</color>
+    <color name="success">#FF16A34A</color>
+    <color name="success_tonal">#FFB6F25A</color>
+    <color name="warning">#FFE85D04</color>
+    <color name="warning_tonal">#FFFF7A1A</color>
 
-    <!-- Surfaces (light) -->
-    <color name="bg">#FFF4F5FB</color>
+    <color name="bg">#FFFFF6E5</color>
     <color name="surface">#FFFFFFFF</color>
-    <color name="field">#FFF1F2F8</color>
-    <color name="outline">#FFE6E8F0</color>
-    <color name="text_primary">#FF111827</color>
-    <color name="text_secondary">#FF6B7280</color>
-    <color name="text_hint">#FF9CA3AF</color>
+    <color name="field">#FFFFFFFF</color>
+    <color name="outline">#FF111111</color>
+    <color name="text_primary">#FF111111</color>
+    <color name="text_secondary">#FF2E2D29</color>
+    <color name="text_hint">#FF6B675C</color>
 </resources>

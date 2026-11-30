@@ -100,6 +100,12 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
      * While the first phrase could still be that command, its words are held back (not typed) until it's clear.
      */
     var noteCommand = false
+
+    /**
+     * Called with true right before a session opens the microphone (the wake-word listener lets go of it first),
+     * and with false if the session then failed to start. Main thread.
+     */
+    var micHook: ((Boolean) -> Unit)? = null
     private var firstPhrasePending = false
     private var heldPartial = ""
     private val aiSeq = java.util.concurrent.atomic.AtomicInteger(0)
@@ -116,6 +122,8 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
     private var lastBuiltinEventAt = 0L
     private var builtinErrorStreak = 0
     private var builtinRestarts = 0
+    // SERVER_DISCONNECTED right after another recognizer let go (the wake word): the speech service was still busy.
+    private var disconnectRetries = 0
     private var ignoreLanguage = false
     private var segmentedSupported: Boolean? = null // for the recognizer currently in use; null = not known yet
     private var segmentedDefault: Boolean? = null   // remembered for the default (cloud) recognizer
@@ -132,7 +140,7 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
     // Android 13+: we own the mic and stream audio to the recognizer (no mic on/off between utterances).
     private var micPipe: MicPipe? = null
     private var currentAudioPfd: android.os.ParcelFileDescriptor? = null
-    private var audioSourceSupported: Boolean? = null // learned per engine lifetime
+    private var audioSourceSupported: Boolean? = null // learned per session (reset in start())
     private var usingAudioSource = false
 
     private fun stopMicPipe(why: String) {
@@ -211,12 +219,16 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
         }
     }
 
-    /** Starts a voice-note session (nothing is typed; see [noteMode]). Ignored unless idle. */
-    fun startNote() {
-        Log.i(tag, "startNote() in state=$state")
+    /**
+     * Starts a voice-note session (nothing is typed; see [noteMode]). Ignored unless idle. [words] (said right after
+     * the wake word) become the note's first phrase.
+     */
+    fun startNote(words: String = "") {
+        Log.i(tag, "startNote(${words.length} chars) in state=$state")
         if (state != State.IDLE) return
         noteNext = true
         start()
+        if (state == State.RECORDING && words.isNotBlank()) emitFinal(words, "words after the wake word")
     }
 
     /** Stops an active session (e.g. the text field lost focus). No-op otherwise. */
@@ -252,6 +264,7 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
     private fun start() {
         val asNote = noteNext
         noteNext = false
+        if (released) { Log.w(tag, "start() ignored: the engine was released"); return }
         if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             Log.w(tag, "start() refused: RECORD_AUDIO not granted")
             listener.onError("Microphone permission not granted. Open VoxType to grant it.")
@@ -281,8 +294,19 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
         heldPartial = ""
         builtinErrorStreak = 0
         builtinRestarts = 0
+        disconnectRetries = 0
         partialCount = 0
         ignoreLanguage = false
+        // Every session starts from the best setup (app-owned mic stream, on-device, continuous). What a previous
+        // session fell back to may have been a one-off (a busy speech service), so it must not stick for good.
+        if (audioSourceSupported != null || recognizerStage != 0 || segmentedOnDevice == false || segmentedDefault == false) {
+            Log.i(tag, "Built-in: resetting last session's fallbacks (audioSource=$audioSourceSupported stage=$recognizerStage " +
+                "segmentedOnDevice=$segmentedOnDevice segmentedDefault=$segmentedDefault)")
+        }
+        audioSourceSupported = null
+        recognizerStage = 0
+        segmentedOnDevice = null
+        segmentedDefault = null
         Log.i(tag, "SESSION $session START stt=${provider.id} model=${prefs.sttModel(provider)} " +
             "lang=${prefs.language.ifBlank { "auto" }} polish=${prefs.polishEnabled}" +
             (if (prefs.polishEnabled) " llm=${prefs.llmProvider}/${prefs.llmModel(LlmProvider.from(prefs.llmProvider))}" else "") +
@@ -291,6 +315,7 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
         if (noteMode) Log.i(tag, "VOICE NOTE: nothing is typed; the words build a note that ends with \"save it\" or \"cancel the note\"")
         else if (draftMode) Log.i(tag, "AI rewrite ON: nothing is typed while you speak; the words go to the draft card " +
             "and the whole text is rewritten in one call when you tap Send")
+        micHook?.invoke(true)
         try {
             if (provider == SttProvider.BUILTIN) {
                 builtinActive = true
@@ -309,7 +334,13 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
         } catch (e: Exception) {
             Log.e(tag, "SESSION $session could not start", e)
             builtinActive = false
+            // Release whatever was opened before the failure: the mic stream, the recognizer, a recorder.
+            stopMicPipe("session could not start")
+            runCatching { recognizer?.destroy() }
+            recognizer = null
+            recorder?.let { r -> recorder = null; Thread { runCatching { r.stop() } }.start() }
             setState(State.IDLE)
+            micHook?.invoke(false)
             listener.onError("Could not start: ${e.message}")
         }
     }
@@ -320,13 +351,20 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
         val r = recorder
         if (r != null) {
             recorder = null
-            onWorker {
-                runCatching { r.stop() }.onFailure { e ->
-                    Log.e(tag, "Recorder stop failed", e)
-                    post { listener.onError("Recording error: ${e.message}") }
+            // Stop the microphone right away, not after the phrases still uploading on the worker (that could take
+            // tens of seconds on a slow network, recording and typing whatever is said meanwhile). Its last phrase is
+            // queued while it stops; the session ends once every queued phrase is done.
+            Thread({
+                val error = runCatching { r.stop() }.exceptionOrNull()
+                Log.i(tag, "Recorder stopped (user can't be heard any more); finishing queued phrases")
+                post {
+                    error?.let { e ->
+                        Log.e(tag, "Recorder stop failed", e)
+                        listener.onError("Recording error: ${e.message}")
+                    }
+                    finishAfterQueue()
                 }
-                onWorker { post { finishSession() } } // after the last phrase
-            }
+            }, "recorder-stop").start()
             return
         }
         builtinActive = false
@@ -334,8 +372,10 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
             Log.i(tag, "Built-in: stopListening() to get the final words (audioSource=$usingAudioSource)")
             if (usingAudioSource) micPipe?.detach() // end of audio stream = end of session
             recognizer?.stopListening()
+            val sid = session
             main.postDelayed({
-                if (state == State.WORKING) {
+                // Only for this session: a quick stop-start-stop must not let this timer cut the next session short.
+                if (state == State.WORKING && sid == session) {
                     Log.w(tag, "Built-in gave no final callback within 4s; finishing anyway")
                     finishAfterQueue()
                 }
@@ -708,7 +748,13 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
         rmsSeenThisListen = false
         Log.i(tag, "Built-in: startListening ($why) restart #$builtinRestarts onDevice=$usingOnDevice " +
             "audioSource=$usingAudioSource lang=${languageFor() ?: "default"} segmented=$segmented muted=${mutedStreams.isNotEmpty()}")
-        sr.startListening(intent)
+        try {
+            sr.startListening(intent)
+        } catch (e: Exception) {
+            runCatching { audioPfd?.close() } // never handed over: don't leak it
+            builtinListening = false
+            throw e
+        }
         // startListening hands the intent over asynchronously, so close our copy of the previous fd only now.
         runCatching { currentAudioPfd?.close() }
         currentAudioPfd = audioPfd
@@ -881,7 +927,20 @@ class DictationEngine(private val ctx: Context, private val listener: Listener, 
             Log.i(tag, "Built-in: onError $error ($name) active=$builtinActive streak=$builtinErrorStreak segmented=$segmentedSupported")
             if (!builtinActive) { finishAfterQueue(); return }
             val silence = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
-            if (usingAudioSource && !gotResultFromRecognizer && !silence && error != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+            val transient = error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+            if (transient && !gotResultFromRecognizer && disconnectRetries < 3) {
+                // Usually the phone's speech service is still closing the previous recognizer (the wake word's).
+                // That says nothing about what this phone supports: retry as is, don't fall back.
+                disconnectRetries++
+                Log.w(tag, "Built-in: speech service $name before any result (retry $disconnectRetries); retrying the same setup")
+                settleLivePhrase("service $name")
+                restartBuiltin(400L * disconnectRetries, "service $name", recreate = true)
+                return
+            }
+            // Language errors are about the language pack, not the audio stream: they go to the language handling below.
+            val languageError = error == 12 || error == 13
+            if (usingAudioSource && !gotResultFromRecognizer && !silence && !languageError &&
+                error != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
                 audioSourceSupported = false
                 Log.w(tag, "Built-in: recognizer rejected the app's audio stream ($name); falling back to recognizer-owned mic")
                 settleLivePhrase("audio-source error $name")

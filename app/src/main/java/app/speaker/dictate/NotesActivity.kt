@@ -63,13 +63,13 @@ class NotesActivity : Activity() {
                     setOnClickListener { finish() }
                 })
                 addView(TextView(this@NotesActivity).apply {
-                    text = "Notes"; textSize = 26f; setTextColor(getColor(R.color.on_brand))
-                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+                    text = "Notes"; textSize = 26f; setTextColor(getColor(R.color.ink))
+                    typeface = resources.getFont(R.font.archivo_black)
                 })
             })
             addView(TextView(this@NotesActivity).apply {
                 text = "Tap the bubble and start with “take a note”, then finish with “save it”. VoxType fixes the grammar and keeps it clear and short."
-                textSize = 13f; setTextColor(0xD9FFFFFF.toInt()); setPadding(0, dp(6), 0, 0)
+                textSize = 13f; setTextColor(getColor(R.color.text_secondary)); setPadding(0, dp(6), 0, 0)
             })
         }
         val take = Button(this, null, 0, R.style.ButtonPrimary).apply {
@@ -115,12 +115,11 @@ class NotesActivity : Activity() {
 
     /** targetSdk 36 is edge-to-edge: pad for the status/navigation bars and the keyboard (as MainActivity does). */
     private fun applySystemBarPadding(root: View, header: View) {
-        val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        if (Build.VERSION.SDK_INT >= 30 && !dark) {
-            window.insetsController?.setSystemBarsAppearance(
-                android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
-                android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            )
+        if (Build.VERSION.SDK_INT >= 30) {
+            // Always light (paper header), even in the phone's dark mode: dark status- and navigation-bar icons.
+            val light = android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS or
+                android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+            window.insetsController?.setSystemBarsAppearance(light, light)
         }
         if (Build.VERSION.SDK_INT < 35) return
         val headerTop = header.paddingTop
@@ -193,6 +192,7 @@ class NotesActivity : Activity() {
                 NoteCleaner.isCleaning(n.id) -> "✨ Cleaning up…"
                 n.status == Note.Status.CLEAN -> "✨ Cleaned up"
                 n.status == Note.Status.PENDING -> "⏳ Cleanup pending" + (n.error?.let { ": $it" } ?: "")
+                n.status == Note.Status.EDITED -> "✎ Edited"
                 else -> "As dictated"
             }
             val card = LinearLayout(this, null, 0, R.style.Card).apply {
@@ -215,18 +215,17 @@ class NotesActivity : Activity() {
         }
     }
 
-    /** View and edit a note; More… has copy, share, original words, retry cleanup and delete. */
+    /** Reads a note: title, text and (if the AI changed it) what was said. ✎ Edit opens [editNote]; More… has the rest. */
     private fun openNote(id: Long) {
         val n = NoteStore.get(this, id) ?: return
         ui("Open note $id (${n.status})")
-        val title = EditText(this, null, 0, R.style.Field).apply {
-            setText(n.title); setSingleLine(); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        val title = TextView(this).apply {
+            text = n.title; textSize = 19f; setTextColor(getColor(R.color.text_primary))
+            typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextIsSelectable(true)
         }
-        val body = EditText(this, null, 0, R.style.Field).apply {
-            setText(n.text)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            minLines = 4; maxLines = 14
-            gravity = Gravity.TOP or Gravity.START
+        val body = TextView(this, null, 0, R.style.Body).apply {
+            text = n.text; textSize = 15.5f; setTextColor(getColor(R.color.text_primary)); setTextIsSelectable(true)
+            setPadding(0, dp(10), 0, 0)
         }
         val original = TextView(this, null, 0, R.style.Body).apply {
             text = n.original; setTextIsSelectable(true); visibility = View.GONE; setPadding(0, dp(6), 0, 0)
@@ -241,31 +240,71 @@ class NotesActivity : Activity() {
         }
         val view = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(8), dp(22), 0)
+            setPadding(dp(22), dp(16), dp(22), 0)
             addView(title)
-            addView(body, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+            addView(body)
             if (n.original != n.text) { addView(toggle); addView(original) }
         }
+        AlertDialog.Builder(this)
+            .setView(ScrollView(this).apply { addView(view) })
+            .setPositiveButton("✎ Edit") { _, _ -> editNote(id) }
+            .setNegativeButton("Close", null)
+            .setNeutralButton("More…") { _, _ -> noteActions(id) }
+            .show()
+    }
+
+    /** Edits a note's title and text. Save marks it EDITED, so a pending AI cleanup never replaces the user's text. */
+    private fun editNote(id: Long) {
+        val n = NoteStore.get(this, id) ?: return
+        ui("Edit note $id")
+        fun label(t: String) = TextView(this, null, 0, R.style.Label).apply { text = t }
+        val title = EditText(this, null, 0, R.style.Field).apply {
+            setText(n.title); setSingleLine(); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        }
+        val body = EditText(this, null, 0, R.style.Field).apply {
+            setText(n.text)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            minLines = 4; maxLines = 14
+            gravity = Gravity.TOP or Gravity.START
+        }
+        val view = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(4), dp(22), 0)
+            addView(label("TITLE"))
+            addView(title, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+            addView(label("NOTE"))
+            addView(body, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+        }
         val dialog = AlertDialog.Builder(this)
+            .setTitle("Edit note")
             .setView(ScrollView(this).apply { addView(view) })
             .setPositiveButton("Save") { _, _ ->
                 val t = title.text.toString().trim(); val b = body.text.toString().trim()
+                if (b.isEmpty()) {
+                    Toast.makeText(this, "A note can't be empty. Use Delete in More… to remove it", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
                 if (t != n.title || b != n.text) {
-                    NoteStore.update(this, n.copy(title = t.ifBlank { Note.quickTitle(b) }, text = b, updated = System.currentTimeMillis()))
+                    // EDITED: the user's text now; a pending AI cleanup must never replace it.
+                    NoteStore.update(this, n.copy(title = t.ifBlank { Note.quickTitle(b) }, text = b, status = Note.Status.EDITED,
+                        error = null, updated = System.currentTimeMillis()))
                     ui("Note $id edited")
+                    Toast.makeText(this, "Note saved", Toast.LENGTH_SHORT).show()
                 }
             }
-            .setNegativeButton("Close", null)
-            .setNeutralButton("More…") { _, _ -> noteActions(id) }
+            .setNegativeButton("Cancel", null)
             .create()
         dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         dialog.show()
         dialog.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+        body.requestFocus()
+        body.setSelection(body.text.length)
     }
 
     private fun noteActions(id: Long) {
         val n = NoteStore.get(this, id) ?: return
         val actions = mutableListOf<Pair<String, () -> Unit>>(
+            "✎ Edit" to { editNote(id) },
             "Copy" to {
                 getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(n.title, n.text))
                 Toast.makeText(this, "Note copied", Toast.LENGTH_SHORT).show()

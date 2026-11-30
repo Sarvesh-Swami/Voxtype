@@ -113,6 +113,67 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("show_bubble", true)
         set(v) = sp.edit().putBoolean("show_bubble", v).apply()
 
+    /** Wake word: listen on the phone for [wakeName] while the bubble is on screen (off until the user opts in). */
+    var wakeEnabled: Boolean
+        get() = sp.getBoolean("wake_enabled", false)
+        set(v) = sp.edit().putBoolean("wake_enabled", v).apply()
+
+    /** The wake word the user chose, e.g. "Hey Voxy". */
+    var wakeName: String
+        get() = str("wake_name", WakePhrase.DEFAULT_NAME).ifBlank { WakePhrase.DEFAULT_NAME }
+        set(v) = sp.edit().putString("wake_name", v.trim()).apply()
+
+    /**
+     * How this phone writes the user's wake word, recorded by voice (Set by voice). Empty = typed only. They belong to
+     * [wakeName]: typing a different name clears them.
+     */
+    var wakeSpellings: List<String>
+        get() = str("wake_spellings").split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+        set(v) = sp.edit().putString("wake_spellings", v.joinToString("\n")).apply()
+
+    /**
+     * Voice commands after the wake word ("Hey Spidey, set an alarm for 7, go ahead"). Off = the wake word only takes
+     * notes, exactly as before commands existed.
+     */
+    var commandsEnabled: Boolean
+        get() = sp.getBoolean("commands_enabled", true)
+        set(v) = sp.edit().putBoolean("commands_enabled", v).apply()
+
+    /** WhatsApp auto-reply ([AutoReply]): on until this time (epoch millis), 0 = off. */
+    var autoReplyUntil: Long
+        get() = sp.getLong("auto_reply_until", 0L)
+        set(v) = sp.edit().putLong("auto_reply_until", v).apply()
+
+    /** What the user is busy with ("studying"), used in the reply. */
+    var autoReplyReason: String
+        get() = str("auto_reply_reason")
+        set(v) = sp.edit().putString("auto_reply_reason", v).apply()
+
+    /** Started without an end time ("until I'm back"). */
+    var autoReplyOpenEnded: Boolean
+        get() = sp.getBoolean("auto_reply_open", false)
+        set(v) = sp.edit().putBoolean("auto_reply_open", v).apply()
+
+    /** Names already auto-replied to in this period (one reply per person). Names only, never messages. */
+    var autoReplied: List<String>
+        get() = str("auto_replied").split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+        set(v) = sp.edit().putString("auto_replied", v.joinToString("\n")).apply()
+
+    /** Roast mode ([AutoReply]): while auto-reply is on, people on [roastList] who keep messaging get AI comebacks. */
+    var roastMode: Boolean
+        get() = sp.getBoolean("roast_mode", false)
+        set(v) = sp.edit().putBoolean("roast_mode", v).apply()
+
+    /** Who may be roasted (names as said; matched against WhatsApp chat names). Everyone else only gets the polite reply. */
+    var roastList: List<String>
+        get() = str("roast_list").split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+        set(v) = sp.edit().putString("roast_list", v.joinToString("\n")).apply()
+
+    /** Per-person auto-reply state for this period (JSON: last message time, messages, last roast). Never message text. */
+    var autoReplyState: String
+        get() = str("auto_reply_state", "{}")
+        set(v) = sp.edit().putString("auto_reply_state", v).apply()
+
     /** The floating character (a [Characters] id): "classic" (free) or "maya" (premium). */
     var character: String
         get() = str("character", Characters.CLASSIC.id)

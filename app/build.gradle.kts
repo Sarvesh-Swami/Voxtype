@@ -42,11 +42,13 @@ android {
         applicationId = "app.speaker.dictate"
         minSdk = 26
         targetSdk = 36 // Google Play: new apps and updates must target Android 16 (API 36)
-        versionCode = 44
+        versionCode = 59
         versionName = "1.1.0"
     }
 
     buildFeatures { buildConfig = true }
+    // JVM unit tests (app/src/test): Android calls in the tested code return defaults instead of throwing.
+    testOptions { unitTests.isReturnDefaultValues = true }
 
     signingConfigs {
         if (devKeystore.exists()) {
@@ -113,4 +115,10 @@ androidComponents {
     }
 }
 
-// No third-party dependencies: plain Android framework + Kotlin stdlib.
+// No third-party dependencies in the app: plain Android framework + Kotlin stdlib.
+// JUnit is for the local unit tests only (gradlew testDebugUnitTest); it never ships in the APK.
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    // Android's org.json is only a stub on the desktop JVM; the real one lets tests parse JSON like the phone does.
+    testImplementation("org.json:json:20240303")
+}

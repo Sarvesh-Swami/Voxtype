@@ -1,0 +1,32 @@
+# Checks what the hackathon judges do: a fresh clone, no .env, one command, the app on port 3000.
+name: Web prototype
+
+on:
+  push:
+    paths: ["web/**", "docker-compose.yml", ".github/workflows/web-prototype.yml"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Unit and server tests
+        run: npm test
+        working-directory: web
+      - name: docker compose up (no .env, no keys)
+        run: docker compose up --build -d
+      - name: Main screen is served on port 3000
+        run: |
+          for i in $(seq 1 30); do curl -sf http://localhost:3000/api/status && break; sleep 2; done
+          curl -sf http://localhost:3000/ | grep -q "VoxType"
+          curl -sf http://localhost:3000/api/status | grep -q '"ai":false'
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{"text":"hi"}' http://localhost:3000/api/rewrite)
+          test "$code" = "503"
+      - name: Logs
+        if: always()
+        run: docker compose logs

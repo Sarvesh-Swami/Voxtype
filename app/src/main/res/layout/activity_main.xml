@@ -1,10 +1,84 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- VoxType main screen, styled like the website (dotted paper, ink outlines, hard shadows, Archivo Black).
+     A fixed top bar, four short pages (only one shown at a time) and a bottom tab bar (MainActivity.setupTabs).
+     Every view id is the same as before the redesign; the code finds them wherever they are. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg"
+    android:background="@drawable/bg_paper"
     android:orientation="vertical">
+
+    <!-- ===== Top bar (website header) ===== -->
+    <LinearLayout
+        android:id="@+id/header"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/bg_header"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="16dp"
+        android:paddingTop="12dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="14dp">
+
+        <ImageView
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@drawable/bg_logo"
+            android:importantForAccessibility="no"
+            android:paddingStart="7dp"
+            android:paddingTop="7dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="10dp"
+            android:src="@drawable/ic_mic"
+            android:tint="@color/ink" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/archivo_black"
+                android:text="VoxType"
+                android:textColor="@color/ink"
+                android:textSize="24sp" />
+
+            <TextView
+                android:id="@+id/txtVersion"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/space_grotesk"
+                android:text="v0.0.0"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/btnUpdate"
+            android:layout_width="wrap_content"
+            android:layout_height="42dp"
+            android:background="@drawable/bg_pill"
+            android:drawableStart="@drawable/ic_arrow_up"
+            android:drawablePadding="6dp"
+            android:drawableTint="@color/ink"
+            android:fontFamily="@font/archivo_black"
+            android:minWidth="0dp"
+            android:paddingStart="14dp"
+            android:paddingEnd="18dp"
+            android:paddingBottom="3dp"
+            android:stateListAnimator="@null"
+            android:text="Update"
+            android:textAllCaps="false"
+            android:textColor="@color/ink"
+            android:textSize="13sp" />
+    </LinearLayout>
 
     <ScrollView
         android:id="@+id/scroll"
@@ -21,623 +95,750 @@
             android:focusable="true"
             android:focusableInTouchMode="true"
             android:orientation="vertical"
-            android:paddingBottom="28dp">
+            android:paddingBottom="24dp">
 
-            <!-- ===== Header ===== -->
+            <!-- ================= HOME ================= -->
             <LinearLayout
-                android:id="@+id/header"
+                android:id="@+id/pageHome"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@drawable/bg_header"
-                android:orientation="vertical"
-                android:paddingStart="24dp"
-                android:paddingTop="20dp"
-                android:paddingEnd="20dp"
-                android:paddingBottom="64dp">
+                android:orientation="vertical">
 
+                <!-- Dictate -->
                 <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    style="@style/Card"
+                    android:gravity="center_horizontal">
 
                     <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="VoxType"
-                        android:textColor="@color/on_brand"
-                        android:textSize="28sp" />
-
-                    <Button
-                        android:id="@+id/btnUpdate"
-                        android:layout_width="wrap_content"
-                        android:layout_height="38dp"
-                        android:background="@drawable/bg_pill"
-                        android:drawableStart="@drawable/ic_arrow_up"
-                        android:drawablePadding="6dp"
-                        android:drawableTint="@color/on_brand"
-                        android:fontFamily="sans-serif-medium"
-                        android:minWidth="0dp"
-                        android:paddingStart="14dp"
-                        android:paddingEnd="16dp"
-                        android:stateListAnimator="@null"
-                        android:text="Update"
-                        android:textAllCaps="false"
-                        android:textColor="@color/on_brand"
-                        android:textSize="14sp" />
-                </LinearLayout>
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="Voice typing for every app"
-                    android:textColor="#D9FFFFFF"
-                    android:textSize="15sp" />
-
-                <TextView
-                    android:id="@+id/txtVersion"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/bg_chip"
-                    android:paddingStart="10dp"
-                    android:paddingTop="4dp"
-                    android:paddingEnd="10dp"
-                    android:paddingBottom="4dp"
-                    android:text="v0.0.0"
-                    android:textColor="@color/on_brand"
-                    android:textSize="12sp" />
-            </LinearLayout>
-
-            <!-- ===== Dictate (overlaps the header) ===== -->
-            <LinearLayout
-                style="@style/Card"
-                android:layout_marginTop="-44dp"
-                android:elevation="6dp"
-                android:gravity="center_horizontal"
-                android:paddingTop="24dp">
-
-                <ImageButton
-                    android:id="@+id/btnTry"
-                    android:layout_width="88dp"
-                    android:layout_height="88dp"
-                    android:background="@drawable/bg_mic_idle"
-                    android:contentDescription="Start or stop dictation"
-                    android:elevation="4dp"
-                    android:padding="26dp"
-                    android:scaleType="fitCenter"
-                    android:src="@drawable/ic_mic" />
-
-                <TextView
-                    android:id="@+id/txtTryStatus"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:fontFamily="sans-serif-medium"
-                    android:text="Tap to dictate"
-                    android:textColor="@color/text_primary"
-                    android:textSize="16sp" />
-
-                <TextView
-                    android:id="@+id/txtTryHint"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:gravity="center"
-                    android:text="Try it here, or use the floating bubble in any app"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="13sp" />
-
-                <EditText
-                    android:id="@+id/txtResult"
-                    style="@style/Field"
-                    android:layout_marginTop="18dp"
-                    android:gravity="top|start"
-                    android:hint="Your words appear here as you speak"
-                    android:inputType="textMultiLine|textCapSentences"
-                    android:minLines="3" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:gravity="end"
-                    android:orientation="horizontal">
-
-                    <Button
-                        android:id="@+id/btnClear"
-                        style="@style/ButtonTonal"
-                        android:layout_marginEnd="8dp"
-                        android:drawableStart="@drawable/ic_clear"
-                        android:text="Clear" />
-
-                    <Button
-                        android:id="@+id/btnCopy"
-                        style="@style/ButtonTonal"
-                        android:drawableStart="@drawable/ic_copy"
-                        android:text="Copy" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <!-- ===== Setup checklist (hidden when everything is done) ===== -->
-            <LinearLayout
-                android:id="@+id/cardSetup"
-                style="@style/Card">
-
-                <LinearLayout style="@style/CardHeader">
-
-                    <ImageView
-                        style="@style/CardIcon"
-                        android:src="@drawable/ic_shield" />
-
-                    <TextView
-                        style="@style/CardTitle"
-                        android:text="Finish setup" />
-
-                    <TextView
-                        android:id="@+id/txtSetupProgress"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="0 of 4"
-                        android:textColor="@color/brand"
-                        android:textSize="13sp" />
-                </LinearLayout>
+                        android:background="@drawable/bg_sticker"
+                        android:fontFamily="@font/archivo_black"
+                        android:paddingStart="10dp"
+                        android:paddingTop="3dp"
+                        android:paddingEnd="13dp"
+                        android:paddingBottom="6dp"
+                        android:rotation="-2"
+                        android:text="VOICE TYPING FOR EVERY APP"
+                        android:textColor="@color/ink"
+                        android:textSize="11sp" />
 
-                <LinearLayout
-                    android:id="@+id/setupRows"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:orientation="vertical" />
-            </LinearLayout>
-
-            <!-- ===== Floating bubble ===== -->
-            <LinearLayout style="@style/Card">
-
-                <LinearLayout style="@style/CardHeader">
-
-                    <ImageView
-                        style="@style/CardIcon"
-                        android:src="@drawable/ic_bubble" />
+                    <ImageButton
+                        android:id="@+id/btnTry"
+                        android:layout_width="96dp"
+                        android:layout_height="96dp"
+                        android:layout_marginTop="16dp"
+                        android:background="@drawable/bg_mic_idle"
+                        android:contentDescription="Start or stop dictation"
+                        android:paddingStart="26dp"
+                        android:paddingTop="26dp"
+                        android:paddingEnd="31dp"
+                        android:paddingBottom="31dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_mic"
+                        android:tint="@color/ink" />
 
                     <TextView
-                        style="@style/CardTitle"
-                        android:text="Floating bubble" />
-
-                    <TextView
-                        android:id="@+id/txtBubbleState"
+                        android:id="@+id/txtTryStatus"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="Off"
+                        android:layout_marginTop="10dp"
+                        android:fontFamily="@font/archivo_black"
+                        android:text="Tap to dictate"
+                        android:textColor="@color/ink"
+                        android:textSize="18sp" />
+
+                    <TextView
+                        android:id="@+id/txtTryHint"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:text="Try it here, or use the bubble in any app"
                         android:textColor="@color/text_secondary"
                         android:textSize="13sp" />
-                </LinearLayout>
 
-                <TextView
-                    style="@style/Body"
-                    android:layout_marginTop="10dp"
-                    android:text="A mic that floats over every app. Tap to start, tap again to stop. Drag to move, long-press to open VoxType. Also in your notification and Quick Settings (add the “Dictate” tile)." />
-
-                <Button
-                    android:id="@+id/btnBubble"
-                    style="@style/ButtonPrimary"
-                    android:layout_marginTop="16dp"
-                    android:drawableStart="@drawable/ic_bubble"
-                    android:paddingStart="20dp"
-                    android:paddingEnd="20dp"
-                    android:text="Start floating bubble" />
-
-                <Switch
-                    android:id="@+id/swAutoType"
-                    style="@style/SwitchRow"
-                    android:layout_marginTop="12dp"
-                    android:text="Type into the focused text field" />
-
-                <Switch
-                    android:id="@+id/swStopOnBlur"
-                    style="@style/SwitchRow"
-                    android:text="Stop when I leave the text field" />
-
-                <Switch
-                    android:id="@+id/swIsland"
-                    style="@style/SwitchRow"
-                    android:text="Show in the island / media controls (play = dictate, pause = stop)" />
-
-                <Switch
-                    android:id="@+id/swShowBubble"
-                    style="@style/SwitchRow"
-                    android:text="Show the floating bubble" />
-            </LinearLayout>
-
-            <!-- ===== Characters (tiles are added in MainActivity.setupCharacters) ===== -->
-            <LinearLayout style="@style/Card">
-
-                <LinearLayout style="@style/CardHeader">
-
-                    <ImageView
-                        style="@style/CardIcon"
-                        android:src="@drawable/ic_sparkle" />
-
-                    <TextView
-                        style="@style/CardTitle"
-                        android:text="Characters" />
-
-                    <TextView
-                        android:id="@+id/txtCharacter"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:fontFamily="sans-serif-medium"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="13sp" />
-                </LinearLayout>
-
-                <TextView
-                    style="@style/Body"
-                    android:layout_marginTop="10dp"
-                    android:text="Pick who floats over your apps. Tap a character to use it." />
-
-                <HorizontalScrollView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:scrollbars="none">
-
-                    <LinearLayout
-                        android:id="@+id/rowCharacters"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal" />
-                </HorizontalScrollView>
-            </LinearLayout>
-
-            <!-- ===== Voice notes (MainActivity.setupNotes) ===== -->
-            <LinearLayout style="@style/Card">
-
-                <LinearLayout style="@style/CardHeader">
-
-                    <ImageView
-                        style="@style/CardIcon"
-                        android:src="@drawable/ic_copy" />
-
-                    <TextView
-                        style="@style/CardTitle"
-                        android:text="Notes" />
-
-                    <TextView
-                        android:id="@+id/txtNotesCount"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:fontFamily="sans-serif-medium"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="13sp" />
-                </LinearLayout>
-
-                <TextView
-                    style="@style/Body"
-                    android:layout_marginTop="10dp"
-                    android:text="Tap the bubble and start with “take a note”: what you say goes to Notes instead of the text box. Finish with “save it” (or “cancel the note”). VoxType fixes the grammar, rephrases it clearly and keeps your own words too. Also from this button, the bubble’s menu, the notification or the “Take a note” tile." />
-
-                <Button
-                    android:id="@+id/btnTakeNote"
-                    style="@style/ButtonPrimary"
-                    android:layout_marginTop="16dp"
-                    android:text="🎤  Take a note" />
-
-                <Button
-                    android:id="@+id/btnOpenNotes"
-                    style="@style/ButtonTonal"
-                    android:layout_width="match_parent"
-                    android:layout_marginTop="10dp"
-                    android:text="Open my notes" />
-
-                <Switch
-                    android:id="@+id/swNoteCleanup"
-                    style="@style/SwitchRow"
-                    android:layout_marginTop="12dp"
-                    android:text="Clean up notes with AI (grammar, clear and short)" />
-            </LinearLayout>
-
-            <!-- ===== Speech engine ===== -->
-            <LinearLayout style="@style/Card">
-
-                <LinearLayout style="@style/CardHeader">
-
-                    <ImageView
-                        style="@style/CardIcon"
-                        android:src="@drawable/ic_wave" />
-
-                    <TextView
-                        style="@style/CardTitle"
-                        android:text="Speech engine" />
-                </LinearLayout>
-
-                <TextView
-                    style="@style/Label"
-                    android:text="ENGINE" />
-
-                <Spinner
-                    android:id="@+id/spnStt"
-                    style="@style/SpinnerField" />
-
-                <LinearLayout
-                    android:id="@+id/rowSttModel"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical">
-
-                    <TextView
-                        style="@style/Label"
-                        android:text="MODEL" />
+                    <EditText
+                        android:id="@+id/txtResult"
+                        style="@style/Field"
+                        android:layout_marginTop="14dp"
+                        android:gravity="top|start"
+                        android:hint="Your words appear here as you speak"
+                        android:inputType="textMultiLine|textCapSentences"
+                        android:minLines="3" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
+                        android:layout_marginTop="10dp"
+                        android:gravity="end"
                         android:orientation="horizontal">
 
-                        <Spinner
-                            android:id="@+id/spnSttModel"
-                            style="@style/SpinnerField"
-                            android:layout_width="0dp"
-                            android:layout_weight="1" />
+                        <Button
+                            android:id="@+id/btnClear"
+                            style="@style/ButtonTonal"
+                            android:layout_marginEnd="8dp"
+                            android:drawableStart="@drawable/ic_clear"
+                            android:text="Clear" />
 
                         <Button
-                            android:id="@+id/btnSttModels"
+                            android:id="@+id/btnCopy"
                             style="@style/ButtonTonal"
-                            android:layout_marginStart="8dp"
-                            android:contentDescription="Refresh the model list from the provider"
-                            android:text="Refresh" />
+                            android:drawableStart="@drawable/ic_copy"
+                            android:text="Copy" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Setup checklist (hidden when everything is done) -->
+                <LinearLayout
+                    android:id="@+id/cardSetup"
+                    style="@style/Card">
+
+                    <LinearLayout style="@style/CardHeader">
+
+                        <ImageView
+                            style="@style/CardIcon"
+                            android:src="@drawable/ic_shield" />
+
+                        <TextView
+                            style="@style/CardTitle"
+                            android:text="Finish setup" />
+
+                        <TextView
+                            android:id="@+id/txtSetupProgress"
+                            style="@style/CardState"
+                            android:text="0 of 4" />
                     </LinearLayout>
 
-                    <EditText
-                        android:id="@+id/edtSttModel"
-                        style="@style/Field"
-                        android:layout_marginTop="8dp"
-                        android:hint="Type a model name"
-                        android:inputType="text" />
+                    <LinearLayout
+                        android:id="@+id/setupRows"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="vertical" />
                 </LinearLayout>
 
-                <TextView
-                    style="@style/Label"
-                    android:text="LANGUAGE" />
+                <!-- Floating bubble: just on/off here; its options are in the Voice tab -->
+                <LinearLayout style="@style/Card">
 
-                <EditText
-                    android:id="@+id/edtLanguage"
-                    style="@style/Field"
-                    android:hint="Auto-detect (or e.g. en, hi, en-IN)"
-                    android:inputType="text" />
+                    <LinearLayout style="@style/CardHeader">
+
+                        <ImageView
+                            style="@style/CardIcon"
+                            android:src="@drawable/ic_bubble" />
+
+                        <TextView
+                            style="@style/CardTitle"
+                            android:text="Floating bubble" />
+
+                        <TextView
+                            android:id="@+id/txtBubbleState"
+                            style="@style/CardState"
+                            android:text="Off" />
+                    </LinearLayout>
+
+                    <TextView
+                        style="@style/Body"
+                        android:layout_marginTop="8dp"
+                        android:text="A mic over every app. Tap to talk, drag to move, long-press for the menu." />
+
+                    <Button
+                        android:id="@+id/btnBubble"
+                        style="@style/ButtonPrimary"
+                        android:layout_marginTop="14dp"
+                        android:drawableStart="@drawable/ic_bubble"
+                        android:paddingStart="20dp"
+                        android:paddingEnd="24dp"
+                        android:text="Start floating bubble" />
+                </LinearLayout>
+
+                <!-- Notes -->
+                <LinearLayout style="@style/Card">
+
+                    <LinearLayout style="@style/CardHeader">
+
+                        <ImageView
+                            style="@style/CardIcon"
+                            android:src="@drawable/ic_copy" />
+
+                        <TextView
+                            style="@style/CardTitle"
+                            android:text="Notes" />
+
+                        <TextView
+                            android:id="@+id/txtNotesCount"
+                            style="@style/CardState" />
+                    </LinearLayout>
+
+                    <TextView
+                        style="@style/Body"
+                        android:layout_marginTop="8dp"
+                        android:text="Start with “take a note”, end with “save it”. AI tidies it up." />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnTakeNote"
+                            style="@style/ButtonPrimary"
+                            android:layout_width="0dp"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:text="🎤 Take a note" />
+
+                        <Button
+                            android:id="@+id/btnOpenNotes"
+                            style="@style/ButtonTonal"
+                            android:layout_width="0dp"
+                            android:layout_height="56dp"
+                            android:layout_weight="1"
+                            android:text="My notes" />
+                    </LinearLayout>
+                </LinearLayout>
             </LinearLayout>
 
-            <!-- ===== AI polish ===== -->
-            <LinearLayout style="@style/Card">
+            <!-- ================= VOICE ================= -->
+            <LinearLayout
+                android:id="@+id/pageVoice"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
 
-                <LinearLayout style="@style/CardHeader">
+                <!-- Wake word (MainActivity.setupWake) -->
+                <LinearLayout style="@style/Card">
 
-                    <ImageView
-                        style="@style/CardIcon"
-                        android:src="@drawable/ic_sparkle" />
+                    <LinearLayout style="@style/CardHeader">
+
+                        <ImageView
+                            style="@style/CardIcon"
+                            android:src="@drawable/ic_wave" />
+
+                        <TextView
+                            style="@style/CardTitle"
+                            android:text="Wake word" />
+
+                        <TextView
+                            android:id="@+id/txtWakeState"
+                            style="@style/CardState"
+                            android:text="Off" />
+                    </LinearLayout>
+
+                    <TextView
+                        style="@style/Body"
+                        android:layout_marginTop="8dp"
+                        android:text="With the bubble on screen, say your wake word, then a note (“… save it”) or a command (“… go ahead”). Heard offline on your phone." />
 
                     <Switch
-                        android:id="@+id/swPolish"
+                        android:id="@+id/swWake"
                         style="@style/SwitchRow"
-                        android:layout_width="0dp"
-                        android:layout_marginTop="0dp"
-                        android:layout_weight="1"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="AI rewrite"
-                        android:textSize="17sp" />
-                </LinearLayout>
+                        android:layout_marginTop="8dp"
+                        android:text="Listen for my wake word" />
 
-                <TextView
-                    style="@style/Body"
-                    android:layout_marginTop="6dp"
-                    android:text="Your words collect in a draft card next to the bubble. When you tap Send, the whole text goes to the AI with your prompt and the result is typed in. Save your own prompts and switch them here or from the bubble (long-press)." />
-
-                <Button
-                    android:id="@+id/btnEditPrompt"
-                    style="@style/ButtonTonal"
-                    android:layout_width="match_parent"
-                    android:layout_marginTop="12dp"
-                    android:text="Prompt: Clean up · Edit" />
-
-                <LinearLayout
-                    android:id="@+id/polishOptions"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical">
+                    <Switch
+                        android:id="@+id/swWakeCommands"
+                        style="@style/SwitchRow"
+                        android:text="Voice commands (end with “go ahead”)" />
 
                     <TextView
                         style="@style/Label"
-                        android:text="PROVIDER" />
+                        android:text="WAKE WORD" />
+
+                    <EditText
+                        android:id="@+id/edtWakeName"
+                        style="@style/Field"
+                        android:hint="Hey Voxy"
+                        android:imeOptions="actionDone"
+                        android:inputType="textCapWords"
+                        android:maxLength="40" />
+
+                    <TextView
+                        android:id="@+id/txtWakeSource"
+                        style="@style/Body"
+                        android:layout_marginTop="6dp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnWakeVoice"
+                            style="@style/ButtonPrimary"
+                            android:layout_width="0dp"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1.3"
+                            android:text="🎙 Set by voice" />
+
+                        <Button
+                            android:id="@+id/btnWakeTest"
+                            style="@style/ButtonTonal"
+                            android:layout_width="0dp"
+                            android:layout_height="56dp"
+                            android:layout_weight="1"
+                            android:text="Test (20 s)" />
+                    </LinearLayout>
+
+                    <Button
+                        android:id="@+id/btnWakeContacts"
+                        style="@style/ButtonTonal"
+                        android:layout_width="match_parent"
+                        android:layout_marginTop="12dp"
+                        android:text="Allow contacts (call, WhatsApp)" />
+
+                    <Button
+                        android:id="@+id/btnWakeReplies"
+                        style="@style/ButtonTonal"
+                        android:layout_width="match_parent"
+                        android:layout_marginTop="10dp"
+                        android:text="Allow replies (reply, auto-reply)" />
+                </LinearLayout>
+
+                <!-- Bubble and typing options -->
+                <LinearLayout style="@style/Card">
+
+                    <LinearLayout style="@style/CardHeader">
+
+                        <ImageView
+                            style="@style/CardIcon"
+                            android:src="@drawable/ic_bubble" />
+
+                        <TextView
+                            style="@style/CardTitle"
+                            android:text="Bubble &amp; typing" />
+                    </LinearLayout>
+
+                    <Switch
+                        android:id="@+id/swShowBubble"
+                        style="@style/SwitchRow"
+                        android:layout_marginTop="8dp"
+                        android:text="Show the floating bubble" />
+
+                    <Switch
+                        android:id="@+id/swAutoType"
+                        style="@style/SwitchRow"
+                        android:text="Type into the text field" />
+
+                    <Switch
+                        android:id="@+id/swStopOnBlur"
+                        style="@style/SwitchRow"
+                        android:text="Stop when I leave the field" />
+
+                    <Switch
+                        android:id="@+id/swIsland"
+                        style="@style/SwitchRow"
+                        android:text="Island / media controls" />
+                </LinearLayout>
+
+                <!-- Characters (tiles are added in MainActivity.setupCharacters; hidden while only one exists) -->
+                <LinearLayout
+                    android:id="@+id/cardCharacters"
+                    style="@style/Card">
+
+                    <LinearLayout style="@style/CardHeader">
+
+                        <ImageView
+                            style="@style/CardIcon"
+                            android:src="@drawable/ic_sparkle" />
+
+                        <TextView
+                            style="@style/CardTitle"
+                            android:text="Characters" />
+
+                        <TextView
+                            android:id="@+id/txtCharacter"
+                            style="@style/CardState" />
+                    </LinearLayout>
+
+                    <HorizontalScrollView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:scrollbars="none">
+
+                        <LinearLayout
+                            android:id="@+id/rowCharacters"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal" />
+                    </HorizontalScrollView>
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- ================= AI ================= -->
+            <LinearLayout
+                android:id="@+id/pageAi"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <!-- AI rewrite -->
+                <LinearLayout style="@style/Card">
+
+                    <LinearLayout style="@style/CardHeader">
+
+                        <ImageView
+                            style="@style/CardIcon"
+                            android:src="@drawable/ic_sparkle" />
+
+                        <Switch
+                            android:id="@+id/swPolish"
+                            style="@style/SwitchRow"
+                            android:layout_width="0dp"
+                            android:layout_marginTop="0dp"
+                            android:layout_weight="1"
+                            android:fontFamily="@font/archivo_black"
+                            android:text="AI rewrite"
+                            android:textSize="18sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        style="@style/Body"
+                        android:layout_marginTop="6dp"
+                        android:text="Your words go to a draft; Send rewrites them with your prompt and types the result." />
+
+                    <Button
+                        android:id="@+id/btnEditPrompt"
+                        style="@style/ButtonTonal"
+                        android:layout_width="match_parent"
+                        android:layout_marginTop="12dp"
+                        android:text="Prompt: Clean up · Edit" />
+
+                    <LinearLayout
+                        android:id="@+id/polishOptions"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
+
+                        <TextView
+                            style="@style/Label"
+                            android:text="PROVIDER" />
+
+                        <Spinner
+                            android:id="@+id/spnLlm"
+                            style="@style/SpinnerField" />
+
+                        <TextView
+                            style="@style/Label"
+                            android:text="MODEL" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <Spinner
+                                android:id="@+id/spnLlmModel"
+                                style="@style/SpinnerField"
+                                android:layout_width="0dp"
+                                android:layout_weight="1" />
+
+                            <Button
+                                android:id="@+id/btnLlmModels"
+                                style="@style/ButtonTonal"
+                                android:layout_marginStart="8dp"
+                                android:contentDescription="Refresh the model list from the provider"
+                                android:text="Refresh" />
+                        </LinearLayout>
+
+                        <EditText
+                            android:id="@+id/edtLlmModel"
+                            style="@style/Field"
+                            android:layout_marginTop="8dp"
+                            android:hint="Type a model name"
+                            android:inputType="text" />
+
+                        <TextView
+                            style="@style/Label"
+                            android:text="PROMPT IN USE" />
+
+                        <EditText
+                            android:id="@+id/edtPrompt"
+                            style="@style/Field"
+                            android:gravity="top|start"
+                            android:inputType="textMultiLine"
+                            android:minLines="3"
+                            android:textSize="13sp" />
+
+                        <Switch
+                            android:id="@+id/swHistory"
+                            style="@style/SwitchRow"
+                            android:text="Keep recent dictations here" />
+
+                        <Button
+                            android:id="@+id/btnHistory"
+                            style="@style/ButtonTonal"
+                            android:layout_width="match_parent"
+                            android:layout_marginTop="8dp"
+                            android:text="Recent dictations" />
+                    </LinearLayout>
+
+                    <Switch
+                        android:id="@+id/swNoteCleanup"
+                        style="@style/SwitchRow"
+                        android:layout_marginTop="10dp"
+                        android:text="Clean up notes with AI" />
+                </LinearLayout>
+
+                <!-- Speech engine -->
+                <LinearLayout style="@style/Card">
+
+                    <LinearLayout style="@style/CardHeader">
+
+                        <ImageView
+                            style="@style/CardIcon"
+                            android:src="@drawable/ic_wave" />
+
+                        <TextView
+                            style="@style/CardTitle"
+                            android:text="Speech engine" />
+                    </LinearLayout>
+
+                    <TextView
+                        style="@style/Label"
+                        android:text="ENGINE" />
 
                     <Spinner
-                        android:id="@+id/spnLlm"
+                        android:id="@+id/spnStt"
                         style="@style/SpinnerField" />
+
+                    <LinearLayout
+                        android:id="@+id/rowSttModel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
+
+                        <TextView
+                            style="@style/Label"
+                            android:text="MODEL" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <Spinner
+                                android:id="@+id/spnSttModel"
+                                style="@style/SpinnerField"
+                                android:layout_width="0dp"
+                                android:layout_weight="1" />
+
+                            <Button
+                                android:id="@+id/btnSttModels"
+                                style="@style/ButtonTonal"
+                                android:layout_marginStart="8dp"
+                                android:contentDescription="Refresh the model list from the provider"
+                                android:text="Refresh" />
+                        </LinearLayout>
+
+                        <EditText
+                            android:id="@+id/edtSttModel"
+                            style="@style/Field"
+                            android:layout_marginTop="8dp"
+                            android:hint="Type a model name"
+                            android:inputType="text" />
+                    </LinearLayout>
 
                     <TextView
                         style="@style/Label"
-                        android:text="MODEL" />
+                        android:text="LANGUAGE" />
+
+                    <EditText
+                        android:id="@+id/edtLanguage"
+                        style="@style/Field"
+                        android:hint="Auto (or en, hi, en-IN)"
+                        android:inputType="text" />
+                </LinearLayout>
+
+                <!-- API keys -->
+                <LinearLayout style="@style/Card">
+
+                    <LinearLayout style="@style/CardHeader">
+
+                        <ImageView
+                            style="@style/CardIcon"
+                            android:src="@drawable/ic_key" />
+
+                        <TextView
+                            style="@style/CardTitle"
+                            android:text="API keys" />
+                    </LinearLayout>
+
+                    <TextView
+                        style="@style/Body"
+                        android:layout_marginTop="8dp"
+                        android:text="Kept on this phone, sent only to their own provider." />
+
+                    <LinearLayout
+                        android:id="@+id/keysContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+
+                    <TextView
+                        style="@style/Label"
+                        android:text="CUSTOM PROVIDER URL" />
+
+                    <EditText
+                        android:id="@+id/edtCustomUrl"
+                        style="@style/Field"
+                        android:hint="https://my-server/v1"
+                        android:inputType="textUri" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- ================= MORE ================= -->
+            <LinearLayout
+                android:id="@+id/pageMore"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <!-- Logs & debugging -->
+                <LinearLayout style="@style/Card">
+
+                    <LinearLayout style="@style/CardHeader">
+
+                        <ImageView
+                            style="@style/CardIcon"
+                            android:src="@drawable/ic_code" />
+
+                        <TextView
+                            style="@style/CardTitle"
+                            android:text="Logs" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/txtLogsBody"
+                        style="@style/Body"
+                        android:layout_marginTop="8dp"
+                        android:text="Logs stream live to the URL below (your PC). Blank = built-in URL, “off” = don't send." />
+
+                    <TextView
+                        android:id="@+id/lblLogUrl"
+                        style="@style/Label"
+                        android:text="LOG URL" />
+
+                    <EditText
+                        android:id="@+id/edtLogUrl"
+                        style="@style/Field"
+                        android:hint="https://your-log-server/log"
+                        android:inputType="textUri" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
+                        android:layout_marginTop="12dp"
                         android:orientation="horizontal">
 
-                        <Spinner
-                            android:id="@+id/spnLlmModel"
-                            style="@style/SpinnerField"
+                        <Button
+                            android:id="@+id/btnTestLog"
+                            style="@style/ButtonTonal"
                             android:layout_width="0dp"
-                            android:layout_weight="1" />
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:text="Test" />
 
                         <Button
-                            android:id="@+id/btnLlmModels"
+                            android:id="@+id/btnCopyLogs"
                             style="@style/ButtonTonal"
-                            android:layout_marginStart="8dp"
-                            android:contentDescription="Refresh the model list from the provider"
-                            android:text="Refresh" />
+                            android:layout_width="0dp"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:drawableStart="@drawable/ic_copy"
+                            android:text="Copy" />
+
+                        <Button
+                            android:id="@+id/btnShareLogs"
+                            style="@style/ButtonTonal"
+                            android:layout_width="0dp"
+                            android:layout_weight="1"
+                            android:drawableStart="@drawable/ic_share"
+                            android:text="Share" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Privacy & about -->
+                <LinearLayout style="@style/Card">
+
+                    <LinearLayout style="@style/CardHeader">
+
+                        <ImageView
+                            style="@style/CardIcon"
+                            android:src="@drawable/ic_shield" />
+
+                        <TextView
+                            style="@style/CardTitle"
+                            android:text="Privacy" />
                     </LinearLayout>
 
-                    <EditText
-                        android:id="@+id/edtLlmModel"
-                        style="@style/Field"
-                        android:layout_marginTop="8dp"
-                        android:hint="Type a model name"
-                        android:inputType="text" />
-
                     <TextView
-                        style="@style/Label"
-                        android:text="PROMPT IN USE" />
-
-                    <EditText
-                        android:id="@+id/edtPrompt"
-                        style="@style/Field"
-                        android:gravity="top|start"
-                        android:inputType="textMultiLine"
-                        android:minLines="3"
-                        android:textSize="13sp" />
-
-                    <Switch
-                        android:id="@+id/swHistory"
-                        style="@style/SwitchRow"
-                        android:text="Keep recent dictations on this phone" />
+                        style="@style/Body"
+                        android:layout_marginTop="8dp"
+                        android:text="No account, no servers, no ads. Your keys and notes stay on this phone." />
 
                     <Button
-                        android:id="@+id/btnHistory"
+                        android:id="@+id/btnPrivacy"
                         style="@style/ButtonTonal"
                         android:layout_width="match_parent"
-                        android:layout_marginTop="8dp"
-                        android:text="Recent dictations" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <!-- ===== API keys ===== -->
-            <LinearLayout style="@style/Card">
-
-                <LinearLayout style="@style/CardHeader">
-
-                    <ImageView
-                        style="@style/CardIcon"
-                        android:src="@drawable/ic_key" />
-
-                    <TextView
-                        style="@style/CardTitle"
-                        android:text="API keys" />
+                        android:layout_marginTop="12dp"
+                        android:text="Privacy &amp; permissions" />
                 </LinearLayout>
 
                 <TextView
-                    style="@style/Body"
-                    android:layout_marginTop="10dp"
-                    android:text="Stored only on this phone and sent only to the provider each key belongs to." />
-
-                <LinearLayout
-                    android:id="@+id/keysContainer"
+                    android:id="@+id/txtFooter"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical" />
-
-                <TextView
-                    style="@style/Label"
-                    android:text="CUSTOM PROVIDER URL" />
-
-                <EditText
-                    android:id="@+id/edtCustomUrl"
-                    style="@style/Field"
-                    android:hint="https://my-server/v1"
-                    android:inputType="textUri" />
+                    android:layout_marginTop="20dp"
+                    android:gravity="center"
+                    android:text="VoxType"
+                    android:textColor="@color/text_hint"
+                    android:textSize="12sp" />
             </LinearLayout>
-
-            <!-- ===== Debug ===== -->
-            <LinearLayout style="@style/Card">
-
-                <LinearLayout style="@style/CardHeader">
-
-                    <ImageView
-                        style="@style/CardIcon"
-                        android:src="@drawable/ic_code" />
-
-                    <TextView
-                        style="@style/CardTitle"
-                        android:text="Logs &amp; debugging" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/txtLogsBody"
-                    style="@style/Body"
-                    android:layout_marginTop="10dp"
-                    android:text="Logs stream live to the URL below (your PC). Blank = built-in URL, “off” = don't send." />
-
-                <TextView
-                    android:id="@+id/lblLogUrl"
-                    style="@style/Label"
-                    android:text="LOG URL" />
-
-                <EditText
-                    android:id="@+id/edtLogUrl"
-                    style="@style/Field"
-                    android:hint="https://your-log-server/log"
-                    android:inputType="textUri" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:orientation="horizontal">
-
-                    <Button
-                        android:id="@+id/btnTestLog"
-                        style="@style/ButtonTonal"
-                        android:layout_width="0dp"
-                        android:layout_marginEnd="8dp"
-                        android:layout_weight="1"
-                        android:text="Test" />
-
-                    <Button
-                        android:id="@+id/btnCopyLogs"
-                        style="@style/ButtonTonal"
-                        android:layout_width="0dp"
-                        android:layout_marginEnd="8dp"
-                        android:layout_weight="1"
-                        android:drawableStart="@drawable/ic_copy"
-                        android:text="Copy" />
-
-                    <Button
-                        android:id="@+id/btnShareLogs"
-                        style="@style/ButtonTonal"
-                        android:layout_width="0dp"
-                        android:layout_weight="1"
-                        android:drawableStart="@drawable/ic_share"
-                        android:text="Share" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <TextView
-                android:id="@+id/txtFooter"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
-                android:gravity="center"
-                android:text="VoxType"
-                android:textColor="@color/text_hint"
-                android:textSize="12sp" />
-
-            <TextView
-                android:id="@+id/btnPrivacy"
-                android:layout_width="wrap_content"
-                android:layout_height="48dp"
-                android:layout_gravity="center_horizontal"
-                android:gravity="center"
-                android:paddingStart="16dp"
-                android:paddingEnd="16dp"
-                android:background="?android:attr/selectableItemBackground"
-                android:text="Privacy &amp; permissions"
-                android:textColor="@color/brand"
-                android:textSize="13sp" />
         </LinearLayout>
     </ScrollView>
+
+    <!-- ===== Bottom tabs (website nav: the current one is a yellow box) ===== -->
+    <LinearLayout
+        android:id="@+id/bottomNav"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/bg_navbar"
+        android:orientation="horizontal"
+        android:paddingStart="8dp"
+        android:paddingTop="9dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="7dp">
+
+        <TextView
+            android:id="@+id/tabHome"
+            style="@style/TabItem"
+            android:drawableTop="@drawable/ic_mic"
+            android:text="Home" />
+
+        <TextView
+            android:id="@+id/tabVoice"
+            style="@style/TabItem"
+            android:drawableTop="@drawable/ic_wave"
+            android:text="Voice" />
+
+        <TextView
+            android:id="@+id/tabAi"
+            style="@style/TabItem"
+            android:drawableTop="@drawable/ic_sparkle"
+            android:text="AI" />
+
+        <TextView
+            android:id="@+id/tabMore"
+            style="@style/TabItem"
+            android:drawableTop="@drawable/ic_dots"
+            android:text="More" />
+    </LinearLayout>
 </LinearLayout>

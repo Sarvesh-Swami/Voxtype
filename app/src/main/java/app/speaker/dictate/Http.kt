@@ -82,7 +82,7 @@ object Http {
             val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             val ms = System.currentTimeMillis() - started
             if (code !in 200..299) {
-                Log.w(TAG, "${conn.requestMethod} $where -> HTTP $code in ${ms}ms, body: ${body.take(1000)}")
+                Log.w(TAG, "${conn.requestMethod} $where -> HTTP $code in ${ms}ms, body: ${spoken(body.take(1000))}") // may echo what was sent
                 throw IOException("HTTP $code: ${errorMessage(body)}")
             }
             Log.i(TAG, "${conn.requestMethod} $where -> HTTP $code in ${ms}ms (${body.length} bytes)")

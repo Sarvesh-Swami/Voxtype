@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VoxType</title>
+  <meta name="description" content="VoxType web prototype: talk instead of typing. Live voice typing, AI rewrite, voice notes, wake word, voice commands and WhatsApp auto-reply.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">V</span>
+      <div>
+        <h1>VoxType</h1>
+        <p class="tag">VOICE TYPING FOR EVERY APP</p>
+      </div>
+    </div>
+    <nav class="links">
+      <a class="btn btn-primary" id="apkLink" href="https://github.com/Sarvesh-Swami/Voxtype/releases/latest" target="_blank" rel="noopener">⬇ Android app</a>
+      <!-- Put the demo video link here; the button hides itself while the link is "#". -->
+      <a class="btn" id="videoLink" href="#" target="_blank" rel="noopener">▶ Demo video</a>
+    </nav>
+  </header>
+
+  <div class="wrap">
+    <section class="notice">
+      <strong>Web prototype of the Android app.</strong>
+      On Android, VoxType floats over every app and types into any text box (WhatsApp, Gmail, Gemini…). Here, the
+      character in the corner does the same for this page. Use <b>Chrome or Edge</b> and allow the microphone.
+    </section>
+    <section class="notice warn" id="noSpeech" hidden>
+      This browser has no speech recognition. Open the page in <b>Chrome or Edge</b> to talk; you can still type
+      commands and try auto-reply below.
+    </section>
+
+    <main class="grid">
+      <!-- 1. Dictation: the main feature -->
+      <section class="card span2" id="dictateCard">
+        <div class="card-head">
+          <h2>Tap to dictate</h2>
+          <span class="pill" id="micPill">Mic off</span>
+        </div>
+        <p class="hint">Tap the mic (or the little guy in the corner) and talk. Pauses are fine; tap again to stop.
+          English, Hindi and Hinglish.</p>
+        <div class="dictate-row">
+          <button class="mic" id="micBtn" aria-label="Start dictation"><span aria-hidden="true">🎤</span></button>
+          <label class="field">
+            <span class="label">LANGUAGE</span>
+            <select id="lang">
+              <option value="en-IN">English (India) / Hinglish</option>
+              <option value="hi-IN">Hindi</option>
+              <option value="en-US">English (US)</option>
+              <option value="en-GB">English (UK)</option>
+            </select>
+          </label>
+        </div>
+        <textarea id="target" rows="6" placeholder="Your words appear here as you speak…"></textarea>
+        <p class="live" id="live" aria-live="polite"></p>
+        <div class="row">
+          <button class="btn btn-sm" id="clearBtn">Clear</button>
+          <button class="btn btn-sm" id="copyBtn">Copy</button>
+        </div>
+        <div class="sub">
+          <label class="switch"><input type="checkbox" id="aiToggle"><span></span> AI rewrite</label>
+          <select id="prompt" aria-label="Rewrite prompt"></select>
+          <span class="pill" id="aiPill">AI: checking…</span>
+        </div>
+        <p class="hint small">AI rewrite: your words collect in a draft beside the character; ✨ Send rewrites the whole
+          draft with the prompt and types the result.</p>
+      </section>
+
+      <!-- 2. Wake word -->
+      <section class="card" id="wakeCard">
+        <div class="card-head">
+          <h2>Wake word</h2>
+          <span class="pill" id="wakePill">Off</span>
+        </div>
+        <label class="switch"><input type="checkbox" id="wakeToggle"><span></span> Listen for “Hey Voxy”</label>
+        <p class="hint">Say <b>“Hey Voxy”</b>: a chime, he opens his laptop. Then say a note
+          (<i>“take a note … save it”</i>) or a command ending in <b>“go ahead”</b>. 6 s of silence = back to sleep.</p>
+      </section>
+
+      <!-- 3. Notes -->
+      <section class="card" id="notesCard">
+        <div class="card-head">
+          <h2>Notes</h2>
+          <span class="pill" id="notesPill">0</span>
+        </div>
+        <p class="hint">Start with <b>“take a note”</b>, end with <b>“save it”</b>. AI adds a title and tidies it; your
+          own words are kept.</p>
+        <button class="btn btn-primary" id="noteBtn">🎤 Take a note</button>
+        <ul class="notes" id="notes"></ul>
+      </section>
+
+      <!-- 4. Voice commands -->
+      <section class="card span2" id="cmdCard">
+        <div class="card-head">
+          <h2>Voice commands</h2>
+          <span class="pill">end with “go ahead”</span>
+        </div>
+        <p class="hint">Say it after the wake word or while dictating, or type it here. In the browser some actions
+          really happen (search, maps, YouTube, calendar, timers); the rest show what the phone would do.</p>
+        <div class="cmd-row">
+          <input id="cmdInput" type="text" placeholder="e.g. set a timer for 1 minute" autocomplete="off">
+          <button class="btn btn-primary" id="cmdGo">▶ Go ahead</button>
+        </div>
+        <p class="preview" id="cmdPreview"></p>
+        <div class="chips" id="chips"></div>
+        <ul class="log" id="cmdLog"></ul>
+      </section>
+
+      <!-- 5. WhatsApp auto-reply + roast mode -->
+      <section class="card span2" id="arCard">
+        <div class="card-head">
+          <h2>WhatsApp auto-reply</h2>
+          <span class="pill" id="arPill">Off</span>
+          <span class="pill" id="roastPill">🔥 Roast mode off</span>
+        </div>
+        <p class="hint">Say <i>“I'm studying for 2 hours, auto reply, go ahead”</i>. Everyone who messages gets one
+          polite reply on your behalf; groups are skipped. Friends on the roast list who keep spamming get up to
+          5 escalating AI comebacks. <i>“I'm back”</i> ends it. Try it with this pretend chat:</p>
+        <p class="hint small">Roast list: <span id="roastList">empty</span></p>
+        <div class="sim">
+          <div class="chat" id="chat" aria-live="polite">
+            <p class="sys">Pretend WhatsApp. Type as a friend messaging you.</p>
+          </div>
+          <div class="sim-row">
+            <input id="simFrom" type="text" value="Varnit" aria-label="Friend's name" class="from">
+            <input id="simText" type="text" placeholder="Their message…" aria-label="Their message">
+            <button class="btn" id="simSend">Send</button>
+          </div>
+          <label class="check"><input type="checkbox" id="simGroup"> It's a group chat</label>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <p><b>Privacy:</b> no account, no ads, no analytics. Notes and settings stay in this browser. The AI key (optional)
+        stays on the server, set in <code>.env</code>. In this web version, Chrome's own speech service does the
+        listening; on Android it can run on the phone itself.</p>
+    </footer>
+  </div>
+
+  <!-- The floating character (the app's bubble), its comic balloon and its card -->
+  <div class="overlay" id="overlay">
+    <div class="balloon" id="balloon" hidden></div>
+    <div class="ocard" id="ocard" hidden>
+      <p class="ocard-kind" id="ocardKind"></p>
+      <textarea id="ocardText" rows="4" aria-label="Edit before sending"></textarea>
+      <p class="ocard-live" id="ocardLive"></p>
+      <div class="row" id="ocardBtns"></div>
+    </div>
+    <button class="bubble" id="bubble" aria-label="VoxType: tap to talk">
+      <svg viewBox="0 0 120 150" class="boy idle" id="boy" aria-hidden="true">
+        <ellipse cx="60" cy="146" rx="40" ry="4" fill="#111" opacity=".15"/>
+        <!-- legs -->
+        <path d="M40 112 q-4 18 -2 30 h14 q2 -14 4 -26z" fill="#3b3b4a" stroke="#111" stroke-width="2.5"/>
+        <path d="M80 112 q4 18 2 30 h-14 q-2 -14 -4 -26z" fill="#3b3b4a" stroke="#111" stroke-width="2.5"/>
+        <!-- hoodie -->
+        <path d="M30 118 q-4 -34 12 -46 q18 -10 36 0 q16 12 12 46z" fill="#3fae5f" stroke="#111" stroke-width="3"/>
+        <path d="M52 74 l2 12 M68 74 l-2 12" stroke="#111" stroke-width="2" stroke-linecap="round"/>
+        <!-- head -->
+        <circle cx="60" cy="44" r="30" fill="#f2c29b" stroke="#111" stroke-width="3"/>
+        <path d="M31 40 q4 -28 30 -27 q26 1 28 27 q-10 -12 -26 -12 q-18 0 -32 12z" fill="#2b1d16" stroke="#111" stroke-width="2.5"/>
+        <g class="eyes"><circle cx="49" cy="48" r="3.4" fill="#111"/><circle cx="71" cy="48" r="3.4" fill="#111"/></g>
+        <path class="mouth" d="M53 60 q7 5 14 0" stroke="#111" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+        <ellipse class="glow" cx="60" cy="52" rx="26" ry="20" fill="#9ad8ff"/>
+        <!-- headphones -->
+        <g class="phones">
+          <path d="M28 46 q0 -38 32 -38 q32 0 32 38" fill="none" stroke="#111" stroke-width="5"/>
+          <rect x="22" y="38" width="12" height="18" rx="5" fill="#ff5ca8" stroke="#111" stroke-width="2.5"/>
+          <rect x="86" y="38" width="12" height="18" rx="5" fill="#ff5ca8" stroke="#111" stroke-width="2.5"/>
+        </g>
+        <!-- laptop -->
+        <g class="laptop">
+          <rect class="lid" x="34" y="84" width="52" height="30" rx="3" fill="#d9dde3" stroke="#111" stroke-width="3"/>
+          <circle class="apple" cx="60" cy="99" r="3" fill="#ffd23f"/>
+          <rect x="30" y="112" width="60" height="6" rx="2" fill="#b9bec7" stroke="#111" stroke-width="2.5"/>
+        </g>
+        <g class="hands">
+          <circle cx="44" cy="112" r="5" fill="#f2c29b" stroke="#111" stroke-width="2"/>
+          <circle cx="76" cy="112" r="5" fill="#f2c29b" stroke="#111" stroke-width="2"/>
+        </g>
+      </svg>
+    </button>
+  </div>
+
+  <div class="torch" id="torch" hidden></div>
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

@@ -6,6 +6,30 @@ text field you're in: chats, email, notes, even terminals like Termux. Tap again
 Dictation is **continuous**: one tap starts it, and it keeps typing as you speak, pauses included,
 until you tap again or leave the text field.
 
+## Run it in one command (web prototype)
+
+VoxType is an Android app (`app/`). For judging, `web/` holds a web prototype of the same experience that runs
+anywhere with Docker:
+
+```bash
+docker compose up --build
+```
+
+Then open **http://localhost:3000** in **Chrome or Edge** and allow the microphone. No keys or `.env` needed:
+
+- **Dictation:** tap the mic or the character and talk (English, Hindi, Hinglish); words are typed live.
+- **Voice notes:** "take a note … save it".
+- **Wake word:** turn on *Listen for "Hey Voxy"*, then say "Hey Voxy" followed by a note or a command.
+- **Voice commands ending in "go ahead":** say them or type them. Timers, alarms, search, maps, YouTube and
+  calendar really run in the browser; phone-only actions show what the phone would do.
+- **WhatsApp auto-reply and roast mode:** try them in the pretend chat.
+
+AI features (rewrite, note tidying, AI command understanding, AI roasts) show "key not set" until you add a key:
+copy `.env.example` to `.env`, fill in `AI_PROVIDER` and `AI_API_KEY`, and run the command again. Without a key,
+roasts use built-in lines.
+
+Without Docker: `cd web && npm start` (Node 20+). Tests: `cd web && npm test`.
+
 ## Features
 
 - **Floating character** over every app: a little guy leaning on the screen edge. Tap = start/stop,
@@ -19,7 +43,10 @@ until you tap again or leave the text field.
   Pick a preset, or write and save your own prompts, and switch them from the app or the bubble's menu.
 - **Voice notes**: tap the bubble and start with "take a note" (or tap *Take a note* in the app, bubble menu,
   notification or Quick Settings tile), speak, and say "save it". The note is cleaned up by AI (grammar, clear and concise) and your original words are kept.
-- **Characters**: pick who floats on your screen: Classic (free) or Maya (premium, hand-drawn).
+- **Wake word** (optional): while the bubble is on screen, say "Hey Voxy" (or your own wake word). A chime plays, the
+  character opens his laptop with a "Taking a note…" balloon: say your note, then "save it". Silence for 6 s = back to
+  sleep. Recognised offline by the phone; audio is never stored or sent. *Set by voice* records your wake word a
+  few times (guided), so VoxType learns exactly how your phone hears it.
 - **No account, no servers, no ads, no analytics.** Your keys and settings stay on your phone.
 
 ## Speech engines (bring your own key)

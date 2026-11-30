@@ -32,6 +32,9 @@ The public website is a separate repo: `D:\Projects\speaker-website` (GitHub Pag
   `dev-local` and build `assembleDebug bundleRelease` to prove the repo builds without it.
 
 ## Builds
+- **Unit tests (JVM, no phone):** `gradlew testDebugUnitTest` runs `app/src/test` (voice commands, note commands,
+  wake-word matching). JUnit + org.json are test-only dependencies; the APK has none. Add a test with every
+  behaviour change to those parsers.
 - **Phone test build:** `gradlew assembleDebug` → `app/build/outputs/apk/debug/app-debug.apk`.
 - **Play:** `gradlew bundleRelease lintRelease` → `app/build/outputs/bundle/release/app-release.aab` (upload it plus
   `app/build/outputs/mapping/release/mapping.txt`). Signed with the upload key `keystore/speaker-upload.jks` +
@@ -53,7 +56,7 @@ The public website is a separate repo: `D:\Projects\speaker-website` (GitHub Pag
   `dev-local/dev.properties` for each APK handed over. Don't rename the service classes (an enabled
   accessibility service is tracked by class name).
 - Ship: raise `devVersionCode`, `gradlew assembleDebug`, copy `app/build/outputs/apk/debug/app-debug.apk` to
-  `dist/VoxType-<versionName>-debug.apk` (`dist/` is git-ignored). `dev-local/tools/log-server.mjs` reads
+  `dist/Speaker-<versionName>-debug.apk` (the name `log-server.mjs` serves; `dist/` is git-ignored). `dev-local/tools/log-server.mjs` reads
   `devVersionCode` (else the shared versionCode) and serves `/update/latest.json` + `/update/apk`; the user taps
   **Update** in the app.
 - A Play-installed copy is signed by Google's key, so it can't replace the sideloaded dev app (or vice versa)
@@ -66,13 +69,18 @@ The public website is a separate repo: `D:\Projects\speaker-website` (GitHub Pag
   `.ai-workspace/logs/device.log`. The ngrok URL lives only in `dev-local/dev.properties`.
 - Only a 2xx from the log server counts as delivered; anything else (ngrok offline 404, 502/503) is retried, so
   logs from an outage arrive later. Never log API keys or auth headers.
-- Dictated words go through `spoken(text)` in logs: full text with DEV_TOOLS, length only in release builds.
+- Dictated words go through `spoken(text)` in logs: full text with DEV_TOOLS, length only in release builds. That
+  includes toasts that show the user's words (`toast(msg, logAs = …)` in BubbleService), provider error bodies and
+  model refusals. App package names go through `appInLog(pkg)` (release logs say `<app>`).
 
 ## Architecture (app/src/main/java/app/speaker/dictate)
 - `DictationEngine`: continuous sessions (tap to start, tap to stop). API providers: `SegmentingRecorder` cuts
   phrases at pauses; a single-thread worker transcribes them in order (`onWorker`/`post` are no-ops after
   `release()`). Built-in `SpeechRecognizer`: Android 13+ streams the app-owned mic through `MicPipe`
-  (EXTRA_AUDIO_SOURCE, segmented session). One watchdog loop: restarts the recognizer when it closes the pipe,
+  (EXTRA_AUDIO_SOURCE, segmented session). Fallbacks (recognizer-owned mic, en-US, default recognizer, non-segmented) last ONE session: `start()` resets them,
+  and SERVER_DISCONNECTED / RECOGNIZER_BUSY before any result are retried as is (the speech service is shared with the
+  wake word). Language errors never count against the app's audio stream. Stopping an API session stops the recorder
+  at once (its own thread); queued phrases still finish. One watchdog loop: restarts the recognizer when it closes the pipe,
   stops reporting mic levels for 6 s, or goes 90 s without callbacks.
   AI rewrite (`draftMode`, fixed per session from `Prefs.polishEnabled`): nothing is typed while you speak.
   Words go out through `onDraft(phrase, isFinal)`; the listener keeps the draft and later calls
@@ -94,17 +102,82 @@ The public website is a separate repo: `D:\Projects\speaker-website` (GitHub Pag
 - Voice notes (`Notes.kt`, `NotesActivity`, `NoteTileService`): a tapped dictation that STARTS with "take a note" (or
   similar, `NoteCommands.noteStart`) becomes a note: with `DictationEngine.noteCommand` on (bubble only), the first
   phrase's live words are held back while `NoteCommands.mayStartNote` says they could still be the command, then the
-  engine switches to `noteMode` and calls `Listener.onNoteCommand(rest)`. No wake word (tried and removed: battery,
-  reliability). `BubbleService.startNote()` / `ACTION_NOTE` also starts
+  engine switches to `noteMode` and calls `Listener.onNoteCommand(rest)`. `BubbleService.startNote()` / `ACTION_NOTE` also starts
   `DictationEngine.startNote()` (`noteMode`: words go to `onDraft`, never typed). `BubbleService` collects them, shows a
-  note card beside the bubble, and ends the note on `NoteCommands` ("save it", "save the note", "cancel the note",
-  "forget it", a lone "cancel"; only at the END of a finished phrase), Save/Cancel (card, notification, Note tile,
+  note card beside the bubble, and ends the note on `NoteCommands` ("save it", "save the note" at the END of a finished
+  phrase; cancelling throws the whole note away, so it needs "…cancel/delete the note" at the end, or a short command
+  said ALONE as its own phrase: "cancel", "forget it", "scrap that"; "…, scrap that." inside a sentence is just words), Save/Cancel (card, notification, Note tile,
   bubble tap = Save), or after 45 s of silence / 15 min. Beep + vibration on start/save/cancel (works locked).
-  `NoteStore` = JSON file in filesDir (not backed up). `NoteCleaner` sends the text to the user's LLM via
+  `NoteStore` = JSON file in filesDir (not backed up), written via fsync + rename; a damaged file/entry is skipped
+  (not the whole list) and an untouched copy kept as `notes-backup-<mtime>.json` before any rewrite. Statuses:
+  PENDING (cleanup retried), CLEAN, RAW, EDITED (user edited: never auto-cleaned). Cleanup results are written with
+  `replaceIfUnchanged`, so an edit or delete made while the AI works wins. `NoteCleaner` sends the text to the user's LLM via
   `Transcriber.note()` (Title + clean body); failures stay `PENDING` and retry when Notes opens; original words kept.
   Starting from the tile when the service isn't running opens `NotesActivity` with `EXTRA_TAKE_NOTE` (mic FGS must
-  start from the foreground). Phase 2 (planned, not built): a custom wake word ("Hey Voxy") via on-device
-  sherpa-onnx keyword spotting.
+  start from the foreground).
+- Wake word (`WakeWord.kt`: `WakePhrase` + `WakeListener`; `BubbleService.updateWake`): off by default
+  (`Prefs.wakeEnabled`, `Prefs.wakeName`, default "Hey Voxy"). Listens ONLY while the bubble is on screen, the screen
+  is on and unlocked, and nothing else records (no dictation, note, AI processing, or the app's own dictation:
+  `DictationEngine.micHook` / `BubbleService.holdWake`). It runs the phone's ON-DEVICE `SpeechRecognizer` on its own
+  `MicPipe` (Android 13+ audio source, segmented session; no beeps, nothing leaves the phone) and fuzzy-matches the
+  transcript (`WakePhrase.find`: "hey" ~ hi/a/okay, name by rough sound-alike + edit distance, so "hey foxy/boxy/proxy"
+  count). On a match it frees the mic and starts a VOICE NOTE (`startNoteSession(fromWake = true)`): `Chime.wake()`
+  (synthesized rising chime) + vibration, the character goes LISTENING (laptop open) and a comic `SpeechBalloonView`
+  ("Taking a note…", `showBalloon`/`moveBalloon`, follows drags) pops over his head. The engine starts after
+  `MIC_HANDOVER_MS` (600 ms): the phone's speech service is shared, and starting a recognizer while the previous one is
+  still closing gives SERVER_DISCONNECTED (the engine now retries that as is instead of falling back). Words said after
+  the wake word seed the note (`WakePhrase.noteWords` drops a leading "take a note", also misheard "taken out").
+  Nothing said within `WAKE_NOTE_SILENCE_MS` (6 s) = cancelled quietly, `Chime.sleep()`, balloon "Zzz…". "save it" =
+  saved, balloon "Saved! ✓". Logs: `Speaker.wake`, `Balloon:`.
+  Set by voice (`WakeVoiceSetup.kt`, Wake word card): a guided dialog records the wake word 4 times with the same
+  on-device recognizer (chime → "say it now" with live words and a mic-level bar → "✓ Heard …" → next; a missed take
+  is repeated, 3 misses in a row = "check the microphone"). It saves the most common result as `Prefs.wakeName` and
+  every usable spelling the phone wrote (best guesses + alternatives) as `Prefs.wakeSpellings`; `WakePhrase.find`
+  accepts those closely (same sound-alike form), on top of the fuzzy name match. `WakePhrase.usableSpelling` drops
+  spellings made only of everyday words (`COMMON`, words under 4 letters): "a spy" would fire in conversation.
+  Typing a different name clears the spellings. The bubble's wake listener is paused (`holdWake`) while it runs;
+  no audio is kept. Logs: `Speaker.wakesetup`.
+  Voice commands (`VoiceCommands.kt`, `Prefs.commandsEnabled`, on by default; off = wake word only takes notes, as
+  in v50): a wake session starts UNDECIDED (balloon "Listening…"). "take a note…" first = NOTE (as before; "save it").
+  A phrase ending in "go ahead" (`CommandWords.beforeGoAhead`) runs everything said so far as a command
+  (`BubbleService.runVoiceCommand`, `NoteEnd.COMMAND`: nothing saved). `VoiceCommands.understand` = `rules()` offline
+  first, else the user's LLM (`Transcriber.command`, JSON per `AI_INSTRUCTIONS`, parsed by `parseAi`). `run()` uses
+  standard intents only (AlarmClock, launcher, web search, Maps, media keys, torch, settings panels); activities start
+  from the service thanks to the overlay permission. Step 2: "call X" (ACTION_DIAL: the user taps Call) and WhatsApp
+  ("send a WhatsApp to X saying …": api.whatsapp.com/send link with com.whatsapp: the user taps Send). `Contacts.find`
+  looks the name up with READ_CONTACTS (asked in the Wake word card after a disclosure; numbers said aloud need no
+  permission); `Contacts.international` adds the SIM country code (PhoneNumberUtils.formatNumberToE164).
+  Step 3: calendar ("add a meeting with X tomorrow at 3": ACTION_INSERT into the calendar app, the user taps Save; no
+  calendar permission). `calendarRule` covers today/tomorrow/<weekday> + "at <time>" (no am/pm: 1-7 = afternoon);
+  anything else goes to the AI ("start":"YYYY-MM-DDTHH:MM").
+  Step 4: replies (`ReplyListener.kt`, a NotificationListenerService "VoxType replies", notification access granted in
+  Settings after the Wake card's disclosure). It keeps, in memory only, chat name + the notification's free-form reply
+  action for recent messages (never text); "reply to X saying …" sends through RemoteInput (no tap). No matching
+  notification (or no access) + a name = falls back to the WhatsApp step-2 flow (tap Send). Reply rules accept only
+  "saying", ":" or "," after the name (names of 1-3 words, `isName`); other wordings go to the AI.
+  Auto-reply (`AutoReply.kt`): "I'm studying for 2 hours, auto reply, go ahead" (`autoReplyRule`, or the AI's
+  auto_reply) -> `AutoReply.start` (Prefs autoReplyUntil/Reason/OpenEnded/autoReplied; ongoing "🤖 auto-reply is on"
+  notification with Stop; inexact end alarm -> `AutoReplyReceiver`). `ReplyListener` calls `AutoReply.onMessage` for
+  every message notification: WhatsApp only, groups skipped (EXTRA_IS_GROUP_CONVERSATION / conversation title), ONE
+  reply per person per period, text = `AutoReply.message(reason)` in the user's voice. Ends at the time, on Stop, or
+  "I'm back" / "stop auto reply" (AutoReplyOff) with a summary notification of who got it (names only). Max 12 h.
+  Roast mode (`Prefs.roastMode`, off by default, voice: "roast mode on/off"; `Prefs.roastList` via "add/remove X
+  to/from the roast list", "clear/show the roast list"): while auto-reply is on, a person ON THE ROAST LIST who sends a
+  NEW message after the polite reply gets an AI comeback INSTANTLY (`Transcriber.roast`, only their latest message is
+  sent; `AutoReply.FALLBACK_ROASTS` if the AI fails), escalating 1..`MAX_ROASTS` (5): the AI gets the roast number and
+  the roasts already sent; the 5th ends with `FINAL_LINE` ("not burning any more AI credits on you"), then nothing
+  more for that person. No cooldown: while one roast is being written (`inFlight`), their newest message waits and is
+  answered right after, so the order holds. Pending text / sent roasts live in memory only; `start()` / `stop()`
+  ("I'm back", Stop, time up) wipe the counts and memory. Never replies to the "You" chat. "New" = the latest MessagingStyle
+  message with a sender (no sender = the phone's owner, e.g. our own reply) newer than `autoReplyState.seen`. Name
+  match: `AutoReply.onRoastList` (whole name or one of its words). The prompt bans slurs, threats, sexual content and
+  jokes about protected traits/looks/family/death.
+- Wake-session card (`showNoteCard`): an EditText like the AI draft card; tap to type (`startNoteEditing`, the overlay
+  becomes focusable), spoken words keep being appended (`appendNoteWords`), typing syncs into `noteText`; ▶ Go ahead
+  runs the card's text; the 6 s / 45 s silence stops wait while the user is editing. While undecided, the balloon previews a rule match ("⏰ Alarm
+  6:30 AM · say “go ahead”"). Rollback: git tag `v50-before-voice-commands`, APK in `dist/backup/`.
+  History: a sherpa-onnx keyword spotter (25 Nov, 18 MB native lib) never detected the wake word on the user's phone
+  and was dropped; don't bring it back.
 - Characters (`Characters.kt`): `CharacterBubble` is the bubble API (mode/speaking/faceLeft/nudge/wake) that
   BubbleService uses. `BoyView` = free "Classic" code-drawn guy. `MayaView` = premium "Maya" (Rs 299/month planned),
   drawn from the user's own licensed artwork. ONE drawing per state (`res/drawable-nodpi/maya_{idle,listen,think}.png`),
@@ -120,9 +193,16 @@ The public website is a separate repo: `D:\Projects\speaker-website` (GitHub Pag
   the current pose, so stopping doesn't flash the thinking drawing. The poses were generated in Canva from the user's sheet; full-size originals are in the user's
   Canva accounts (see `README-character-art.txt` there). Drop full-size downloads (01-idle.png ... 05-typing2.png)
   into that folder and re-run the script to replace the placeholder-quality previews. `Prefs.character`; the Characters
-  card in MainActivity; BubbleService swaps the bubble when idle. `Characters.PREMIUM_UNLOCKED_FOR_TESTING = true`:
+  card in MainActivity; BubbleService swaps the bubble when idle. **Maya is hidden until launch:**
+  `Characters.PREMIUM_VISIBLE = false` drops premium characters from `Characters.ALL`, so `byId` maps a saved "maya"
+  to Classic and the Characters card is hidden (fewer than 2 characters). Code and art stay; flip it to true to launch.
+  `Characters.PREMIUM_UNLOCKED_FOR_TESTING = true`:
   before selling, replace with a Google Play Billing subscription check + Restore purchase, and hide prices in builds
   where it can't be bought (website APK).
+- `BubbleService.toggleDictation(source)` is the ONLY way to start/stop a dictation (bubble tap, notification, tile,
+  island, the card's 🎤 More): it ignores starts while a note is starting (`noteStarting`) or the AI is processing.
+  The delayed note start is the `noteStart` Runnable, cancelled in `onDestroy`; `DictationEngine.start()` refuses after
+  `release()`.
 - `BubbleService`: microphone-type foreground service; overlay bubble, notification, optional MediaSession for
   the island/media controls (hardware media buttons are ignored so they can't start the mic).
 - `MicTileService`: Quick Settings tile that toggles the running service.
@@ -140,7 +220,27 @@ The public website is a separate repo: `D:\Projects\speaker-website` (GitHub Pag
   API (fetched with the user's key, cached in Prefs, filtered to models the app's endpoint can use).
   "Other" lets the user type any name.
 
+## Look and layout (same design as the website)
+- Theme = the website's (`speaker-website/assets/style.css`): dotted paper (`bg_paper`, tile `drawable-xxhdpi/paper_dot.png`),
+  ink `#111` outlines, HARD shadows (offset, no blur), flat yellow/pink/blue/lime/orange/mint, Archivo Black
+  headings (`@font/archivo_black`), Space Grotesk text (`@font/space_grotesk` = static 450/700 instances made from the
+  website's variable woff2 with fontTools). Colour roles keep their old names (`brand` = blue, `on_brand` = ink…).
+- Shapes are layer-lists: an ink copy offset down-right + the fill with an ink stroke (`bg_card`, `bg_button_primary`
+  = yellow .btn, `bg_button_tonal` = white .btn-sm, `bg_mic_*` circles, `bg_pill`). Pressed = the box drops onto its
+  shadow. Change the look in `values/colors.xml`, `values/styles.xml` and these drawables, not per view.
+- `activity_main.xml`: fixed top bar, then four pages in one ScrollView (`pageHome`, `pageVoice`, `pageAi`,
+  `pageMore`) and a bottom tab bar (`tabHome`…; `MainActivity.setupTabs/showTab`, selected tab = `bg_tab_on`).
+  Home = dictate, setup, bubble on/off, notes. Voice = wake word + commands + permissions, bubble & typing switches,
+  characters. AI = AI rewrite (+ notes cleanup), speech engine, API keys. More = logs, privacy, version. All view ids
+  are unchanged from before the redesign; keep card texts to one or two short lines.
+- Rollback point for the old look: git tag `v57-before-ui-redesign`, APK in `dist/backup/`. Font licences:
+  `docs/third-party-notices.md`.
+
 ## Conventions
+- Settings text fields: `MainActivity.addSaveButton(field, saved, save)` puts a Save button under a field that shows
+  while its text differs from the stored value (fields still also save on leaving the screen). `saveSettings()` must
+  not re-save values the bubble can change (AI rewrite on/off is saved when switched; the prompt only if edited here,
+  see `promptShown`). Notes open read-only (`openNote`) with ✎ Edit (`editNote`).
 - targetSdk 36 means edge-to-edge (no opt-out): the theme has no action bar, and
   `MainActivity.applySystemBarPadding()` pads for system bars + IME. New screens must do the same.
 - Edit source files with the Edit tool, or with .NET `[IO.File]` using UTF-8. PowerShell 5.1's

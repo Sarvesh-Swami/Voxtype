@@ -1,14 +1,20 @@
 <resources>
+    <!-- The website's look (speaker-website/assets/style.css): white boxes with thick ink outlines and hard shadows
+         on warm paper, Archivo Black headings, Space Grotesk text, flat bright colours. -->
+
     <style name="Card">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:layout_marginStart">16dp</item>
-        <item name="android:layout_marginEnd">16dp</item>
-        <item name="android:layout_marginTop">14dp</item>
+        <item name="android:layout_marginEnd">12dp</item>
+        <item name="android:layout_marginTop">16dp</item>
         <item name="android:background">@drawable/bg_card</item>
         <item name="android:orientation">vertical</item>
-        <item name="android:padding">20dp</item>
-        <item name="android:elevation">1dp</item>
+        <!-- The background's hard shadow takes 5dp on the right and bottom. -->
+        <item name="android:paddingStart">18dp</item>
+        <item name="android:paddingTop">16dp</item>
+        <item name="android:paddingEnd">23dp</item>
+        <item name="android:paddingBottom">21dp</item>
     </style>
 
     <style name="CardHeader">
@@ -24,7 +30,7 @@
         <item name="android:layout_height">36dp</item>
         <item name="android:padding">8dp</item>
         <item name="android:background">@drawable/bg_icon_tonal</item>
-        <item name="android:tint">@color/brand</item>
+        <item name="android:tint">@color/ink</item>
         <item name="android:layout_marginEnd">12dp</item>
     </style>
 
@@ -32,16 +38,27 @@
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:layout_weight">1</item>
-        <item name="android:textSize">17sp</item>
-        <item name="android:fontFamily">sans-serif-medium</item>
-        <item name="android:textColor">@color/text_primary</item>
+        <item name="android:textSize">18sp</item>
+        <item name="android:fontFamily">@font/archivo_black</item>
+        <item name="android:textColor">@color/ink</item>
+    </style>
+
+    <!-- Status text at the end of a card header ("● Listening", "3 notes"). -->
+    <style name="CardState">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:fontFamily">@font/space_grotesk</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/text_secondary</item>
+        <item name="android:textSize">13sp</item>
     </style>
 
     <style name="Body">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:textSize">13sp</item>
+        <item name="android:textSize">13.5sp</item>
         <item name="android:lineSpacingExtra">2dp</item>
+        <item name="android:fontFamily">@font/space_grotesk</item>
         <item name="android:textColor">@color/text_secondary</item>
     </style>
 
@@ -50,10 +67,11 @@
         <item name="android:layout_height">wrap_content</item>
         <item name="android:layout_marginTop">16dp</item>
         <item name="android:layout_marginBottom">6dp</item>
-        <item name="android:textSize">12sp</item>
-        <item name="android:fontFamily">sans-serif-medium</item>
-        <item name="android:letterSpacing">0.04</item>
-        <item name="android:textColor">@color/text_secondary</item>
+        <item name="android:textSize">11.5sp</item>
+        <item name="android:fontFamily">@font/space_grotesk</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:letterSpacing">0.08</item>
+        <item name="android:textColor">@color/ink</item>
     </style>
 
     <!-- Parent = the standard text box, so EditTexts made in code with this style are focusable and open the keyboard. -->
@@ -68,6 +86,7 @@
         <item name="android:paddingTop">12dp</item>
         <item name="android:paddingBottom">12dp</item>
         <item name="android:textSize">15sp</item>
+        <item name="android:fontFamily">@font/space_grotesk</item>
         <item name="android:textColor">@color/text_primary</item>
         <item name="android:textColorHint">@color/text_hint</item>
     </style>
@@ -79,32 +98,37 @@
         <item name="android:popupBackground">@drawable/bg_card</item>
     </style>
 
+    <!-- The website's .btn: yellow, ink outline, hard shadow, Archivo Black. Pressing drops it onto its shadow. -->
     <style name="ButtonPrimary">
         <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">52dp</item>
+        <item name="android:layout_height">56dp</item>
         <item name="android:background">@drawable/bg_button_primary</item>
-        <item name="android:textColor">@color/on_brand</item>
+        <item name="android:paddingBottom">4dp</item>
+        <item name="android:textColor">@color/ink</item>
         <item name="android:textSize">15sp</item>
-        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:fontFamily">@font/archivo_black</item>
         <item name="android:textAllCaps">false</item>
         <item name="android:stateListAnimator">@null</item>
-        <item name="android:drawableTint">@color/on_brand</item>
+        <item name="android:drawableTint">@color/ink</item>
         <item name="android:drawablePadding">8dp</item>
     </style>
 
+    <!-- The website's .btn-white.btn-sm: white, thinner outline, small shadow. -->
     <style name="ButtonTonal">
         <item name="android:layout_width">wrap_content</item>
-        <item name="android:layout_height">42dp</item>
+        <item name="android:layout_height">44dp</item>
         <item name="android:minWidth">0dp</item>
         <item name="android:paddingStart">16dp</item>
-        <item name="android:paddingEnd">16dp</item>
+        <item name="android:paddingEnd">19dp</item>
+        <item name="android:paddingBottom">3dp</item>
         <item name="android:background">@drawable/bg_button_tonal</item>
-        <item name="android:textColor">@color/brand</item>
+        <item name="android:textColor">@color/ink</item>
         <item name="android:textSize">14sp</item>
-        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:fontFamily">@font/space_grotesk</item>
+        <item name="android:textStyle">bold</item>
         <item name="android:textAllCaps">false</item>
         <item name="android:stateListAnimator">@null</item>
-        <item name="android:drawableTint">@color/brand</item>
+        <item name="android:drawableTint">@color/ink</item>
         <item name="android:drawablePadding">6dp</item>
     </style>
 
@@ -112,11 +136,31 @@
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:minHeight">48dp</item>
-        <item name="android:layout_marginTop">6dp</item>
+        <item name="android:layout_marginTop">4dp</item>
         <item name="android:textSize">15sp</item>
+        <item name="android:fontFamily">@font/space_grotesk</item>
         <item name="android:textColor">@color/text_primary</item>
         <item name="android:thumbTint">@color/switch_thumb</item>
         <item name="android:trackTint">@color/switch_track</item>
+        <item name="android:trackTintMode">src_over</item>
         <item name="android:switchPadding">12dp</item>
+    </style>
+
+    <!-- Bottom tab bar item: icon over a short label; the selected one gets bg_tab_on (yellow box). -->
+    <style name="TabItem">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">58dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_marginStart">5dp</item>
+        <item name="android:layout_marginEnd">5dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:paddingTop">6dp</item>
+        <item name="android:paddingBottom">7dp</item>
+        <item name="android:drawablePadding">2dp</item>
+        <item name="android:drawableTint">@color/ink</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:fontFamily">@font/archivo_black</item>
+        <item name="android:textColor">@color/ink</item>
+        <item name="android:background">@drawable/bg_tab_off</item>
     </style>
 </resources>

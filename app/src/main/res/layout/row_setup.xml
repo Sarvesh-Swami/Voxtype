@@ -17,7 +17,8 @@
         android:background="@drawable/bg_status_todo"
         android:importantForAccessibility="no"
         android:padding="6dp"
-        android:src="@drawable/ic_alert_circle" />
+        android:src="@drawable/ic_alert_circle"
+        android:tint="@color/ink" />
 
     <LinearLayout
         android:layout_width="0dp"
@@ -29,7 +30,8 @@
             android:id="@+id/title"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:fontFamily="sans-serif-medium"
+            android:fontFamily="@font/space_grotesk"
+            android:textStyle="bold"
             android:textColor="@color/text_primary"
             android:textSize="15sp" />
 
@@ -38,6 +40,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="1dp"
+            android:fontFamily="@font/space_grotesk"
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
     </LinearLayout>

@@ -12,10 +12,21 @@
     <!-- No REQUEST_INSTALL_PACKAGES here: Google Play forbids self-updating. Only debug builds with the
          private, git-ignored dev-local/android/AndroidManifest.xml add it, for the sideload-only Update button. -->
 
-    <!-- Lets the built-in Android recognizer be found on Android 11+ -->
+    <!-- Voice commands: "set an alarm / a timer" through the phone's clock app (no access to existing alarms). -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <!-- Voice commands "call Mom" / "WhatsApp Rahul …": finds the number by name, on the phone only. Asked for in the
+         Wake word card after an explanation; never read otherwise. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+
+    <!-- Lets the built-in Android recognizer be found on Android 11+. Launcher apps: "open YouTube" finds the app by
+         its name (only apps with a home-screen icon, not every installed package). -->
     <queries>
         <intent>
             <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
         </intent>
     </queries>
 
@@ -84,6 +95,23 @@
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <!-- WhatsApp auto-reply: the Stop button and the end-time alarm (only this app's own PendingIntents). -->
+        <receiver
+            android:name=".AutoReplyReceiver"
+            android:exported="false" />
+
+        <!-- Voice command "reply to Rahul saying …": replies through a message notification's reply box. Off until
+             the user grants notification access (Wake word card, after an explanation). Keeps only chat names and
+             reply actions in memory; never message text. -->
+        <service
+            android:name=".ReplyListener"
+            android:exported="true"
+            android:label="VoxType replies"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
     </application>

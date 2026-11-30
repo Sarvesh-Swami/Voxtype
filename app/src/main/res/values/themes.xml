@@ -1,12 +1,19 @@
-<resources>
-    <!-- No system action bar: the app draws its own gradient header, edge-to-edge on Android 15+.
-         MainActivity pads the layout for the status/navigation bars and keyboard. -->
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- No system action bar: the app draws its own top bar and bottom tabs, edge-to-edge on Android 15+.
+         MainActivity pads the layout for the status/navigation bars and keyboard. Looks like the website:
+         dotted paper, ink, Space Grotesk text. Always light, like the website: no night variant, and no forced
+         dark mode (some phones, e.g. realme ColorOS, darken apps on their own and the text would vanish). -->
     <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:colorPrimary">@color/brand</item>
-        <item name="android:colorPrimaryDark">@color/brand</item>
-        <item name="android:colorAccent">@color/brand</item>
-        <item name="android:colorControlActivated">@color/brand</item>
-        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:colorPrimary">@color/ink</item>
+        <item name="android:colorPrimaryDark">@color/paper</item>
+        <item name="android:colorAccent">@color/blue</item>
+        <item name="android:colorControlActivated">@color/ink</item>
+        <item name="android:windowBackground">@drawable/bg_paper</item>
+        <item name="android:statusBarColor">@color/paper</item>
+        <item name="android:navigationBarColor">@color/paper</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:forceDarkAllowed" tools:targetApi="q">false</item>
+        <item name="android:fontFamily">@font/space_grotesk</item>
         <item name="android:textColorPrimary">@color/text_primary</item>
         <item name="android:textColorSecondary">@color/text_secondary</item>
         <item name="android:textColorHint">@color/text_hint</item>
