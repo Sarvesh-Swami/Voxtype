@@ -43,7 +43,7 @@ android {
         minSdk = 26
         targetSdk = 36 // Google Play: new apps and updates must target Android 16 (API 36)
         versionCode = 59
-        versionName = "1.1.0"
+        versionName = "1.2.0"
     }
 
     buildFeatures { buildConfig = true }

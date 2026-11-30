@@ -6,6 +6,10 @@ text field you're in: chats, email, notes, even terminals like Termux. Tap again
 Dictation is **continuous**: one tap starts it, and it keeps typing as you speak, pauses included,
 until you tap again or leave the text field.
 
+**▶ Demo video:** https://www.youtube.com/watch?v=WXJg5yEeu1k
+
+**⬇ Android app:** [latest release](https://github.com/Sarvesh-Swami/Voxtype/releases/latest) (APK)
+
 ## Run it in one command (web prototype)
 
 VoxType is an Android app (`app/`). For judging, `web/` holds a web prototype of the same experience that runs
