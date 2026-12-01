@@ -211,3 +211,11 @@ textarea { resize: vertical; line-height: 1.5; }
   .toasts { width: calc(100vw - 110px); left: 16px; transform: none; align-items: flex-start; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* "Try everything from the demo" notice (download + demo links) */
+.notice.try { background: var(--lime); display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; }
+.notice.try p { margin: 0; max-width: 560px; font-size: 16px; }
+.soon {
+  display: inline-block; margin-left: 4px; padding: 1px 10px; background: var(--ink); color: var(--yellow); border-radius: 999px;
+  font: 13px "Archivo Black", sans-serif; transform: rotate(-2deg); white-space: nowrap;
+}

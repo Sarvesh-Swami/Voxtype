@@ -8,7 +8,7 @@ until you tap again or leave the text field.
 
 **▶ Demo video:** https://www.youtube.com/watch?v=WXJg5yEeu1k
 
-**⬇ Android app:** [voxtype.sarveshh.me/download.html](https://voxtype.sarveshh.me/download.html) (APK, version 1.2.0)
+**⬇ Android app:** [voxtype.sarveshh.me/download.html](https://voxtype.sarveshh.me/download.html) (APK, version 1.2.0). Download the app to test every feature shown in the demo. **Coming soon to Google Play.**
 
 ## Run it in one command (web prototype)
 
