@@ -42,8 +42,10 @@ android {
         applicationId = "app.speaker.dictate"
         minSdk = 26
         targetSdk = 36 // Google Play: new apps and updates must target Android 16 (API 36)
-        versionCode = 59
-        versionName = "1.2.0"
+        // Local builds use these. The release workflow (.github/workflows/android-release.yml) sets
+        // VERSION_CODE / VERSION_NAME from the git tag: v1.3.0 -> 1.3.0, code 10300.
+        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 59
+        versionName = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.2.0"
     }
 
     buildFeatures { buildConfig = true }

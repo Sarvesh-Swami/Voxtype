@@ -40,7 +40,12 @@ The public website is a separate repo: `D:\Projects\speaker-website` (GitHub Pag
   `app/build/outputs/mapping/release/mapping.txt`). Signed with the upload key `keystore/speaker-upload.jks` +
   `keystore/upload.properties` (git-ignored; back up). Without them, the release is unsigned (never the debug key).
 - Shared `versionCode`/`versionName` in `app/build.gradle.kts` are for Play releases; each upload must be higher than
-  every `devVersionCode` used before.
+  every `devVersionCode` used before. They are only the local fallback: CI sets `VERSION_CODE`/`VERSION_NAME`.
+- **Releases (`.github/workflows/android-release.yml`):** push a tag `vMAJOR.MINOR.PATCH` (or `-suffix` for a
+  pre-release) and CI runs the unit tests, builds the signed APK + AAB, and creates the GitHub Release with the APK.
+  versionName = the tag without `v`, versionCode = major*10000 + minor*100 + patch (v1.3.0 -> 10300; minor/patch 0-99).
+  The AAB and `mapping.txt` are a 90-day workflow artifact, never public release assets. Needs repo secrets
+  `UPLOAD_KEYSTORE_B64` (base64 of the upload .jks) and `UPLOAD_PROPERTIES` (text of `upload.properties`).
 
 ## Environment constraints
 - The dev laptop is Intune-managed: **no admin rights**, so nothing can be installed system-wide.
